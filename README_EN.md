@@ -56,8 +56,8 @@ See the [documentation site](https://xcq0607.github.io/lxserver/en/), [API refer
 | Method | Suitable for | Requirements |
 | --- | --- | --- |
 | Docker / Compose | NAS and unattended servers | Docker and persistent host directories |
-| Source build | Development and custom builds | Node.js 22+, npm and Git |
-| Server release archive | Running compiled server files | Node.js 22+ and the server release package |
+| Source build | Development and custom builds | Node.js 22.13.0+, npm and Git |
+| Server release archive | Running compiled server files | Node.js 22.13.0+ and the server release package |
 | Desktop app | Using the player and admin console in desktop windows | A package matching your OS and architecture |
 | PM2 | Keeping a compiled Node.js deployment running | A built server and separately installed PM2 |
 
@@ -206,7 +206,7 @@ Do not use `/admin`, `/rest` or the player access password for LX sync. Review m
 
 ### Subsonic clients
 
-Compatible clients include Yinliu, Feishin and Symfonium. The server implements Subsonic/OpenSubsonic endpoints for library browsing, search, playback and related features; the UI and available features vary by client.
+Compatible clients include Yinliu, Feishin and Symfonium. The server implements Subsonic/OpenSubsonic endpoints for library browsing, search, playback and related features; the UI and available features vary by client. See [Subsonic protocol support](docs/en/api/subsonic.md) for coverage and limits.
 
 | Field | Value |
 | --- | --- |
@@ -220,7 +220,7 @@ By default Subsonic shares the main port. Separate listening requires `subsonic.
 
 Online search uses `subsonic.onlineSearch` and `subsonic.onlineSearchMode`: `fallback` supplements insufficient local results; `merge` combines local and online results; `local_only` stays local. Query prefixes include `wy:`, `tx:`, `kw:`, `kg:`, `mg:`, `online:` and `local:`. Online playback still needs a working custom source.
 
-Local library selection follows the account's saved storage location plus its enabled custom directory. A temporary browsing switch in the web UI does not change that library. Read-only local/custom playlists can be exposed separately. Pure local playlists stay on the server; only the online portion of mixed playlists enters LX native sync.
+Local library selection follows the account's saved storage location plus its enabled custom directory. A temporary browsing switch in the web UI does not change that library. Read-only local/custom playlists can be exposed separately. Pure local playlists stay on the server; only the online portion of mixed playlists enters LX native sync. See [Subsonic local music library](docs/en/guide/subsonic-local-library.md).
 
 <p align="center">
   <img src="md/subsonic.png" width="500" alt="Subsonic connection">
@@ -340,7 +340,34 @@ Keep `subsonic-local-registry.json` and `subsonic-local-state.json` with user da
 
 Playlist snapshots restore playlists; configuration backups restore configuration. Neither substitutes for audio backups. Configuration backups default to a seven-day retention period under the data directory's `backups/` folder.
 
-WebDAV supports remote sync and backups. Startup with WebDAV configured can restore remote data and reload configuration/accounts. Confirm the remote namespace before connecting a new installation. `WEBDAV_EXCLUDE_CACHE` and `WEBDAV_EXCLUDE_MUSIC` exclude the corresponding audio folders within data; they do not back up external or root-directory libraries for you.
+In **Backup management → Cloud backup → Backup scope**, select data types independently for WebDAV and OpenList. Both default to all five types below, but each provider must also be enabled and configured. Enabling both creates two copies; it does not synchronize the providers with each other.
+
+| Type | Contents |
+| --- | --- |
+| `music` | Only `music/` inside the data directory: audio, lyrics, artwork and music indexes |
+| `userFiles` | Source scripts, source-related state and uploads |
+| `snapshots` | Playlist/dislike snapshots and indexes, including the configured external snapshot directory |
+| `userData` | Other persistent user-directory data, such as playlists, preferences and Subsonic local relationships |
+| `system` | The active configuration file and account/server JSON files at the data-directory root |
+
+These system settings are saved in the active `config.js` and have no corresponding environment variables:
+
+```js
+'backup.webdav.types': ['music', 'userFiles', 'snapshots', 'userData', 'system'],
+'backup.openlist.types': ['music', 'userFiles', 'snapshots', 'userData', 'system'],
+'backup.webdav.mirrorDeletes': false,
+'backup.webdav.restoreOnStartup': false,
+```
+
+An empty type array selects no data for that provider. Ordinary data backups always exclude caches, logs, temporary files, runtime databases and local backup archives. Back up root-directory music and custom external libraries separately. OpenList's **permanent playback cache** is configured separately; selecting music files does not enable cache uploads or local song deletion.
+
+Set `configBackup.intervalHours` (default 24), `configBackup.scheduleTime` (default `00:00`), `webdav.retentionCount` (default 5) and `webdav.retentionDays` (default 0, no age limit) in the admin UI or `config.js`. OpenList connection/history/playback settings also use configuration keys; there are currently no corresponding `OPENLIST_*` environment mappings. See the [configuration reference](docs/en/guide/configuration.md#backup-configuration-keys-admin-ui-or-config-js) for defaults.
+
+WebDAV incremental files and ZIP backups use the same scope, running every 60 minutes and 24 hours by default. OpenList stores data backups under `_data/` within its root and checks every 60 minutes by default. Ordinary backups retain local files. WebDAV also retains existing cloud files by default; explicitly enabling `backup.webdav.mirrorDeletes` propagates local deletions to the incremental directory, without changing historical ZIPs.
+
+Ordinary OpenList uploads check existence and size without downloading the body. Use **Backup management → Records and verification → OpenList → Content verification** for manual SHA-256 checks and preview the maximum body-read estimate before starting. Upload-and-delete cache mode still requires full verification.
+
+WebDAV startup restore is disabled by default and requires `backup.webdav.restoreOnStartup`. WebDAV manual restore previews the selected scope, supports missing-only or overwrite, and preserves local-only files without uploads. Required files are staged and checked before replacement; commit failure attempts rollback, with pre-restore copies kept by default. Restore is not an atomic replacement of the entire directory. Restart the service afterward to fully reload configuration, accounts, playlists and music indexes. Confirm the cloud namespace and selected scope before connecting a new installation. See [Backup and recovery](docs/en/guide/backup-recovery.md) for procedures.
 
 For container updates:
 
@@ -356,7 +383,7 @@ Preserve all used storage first. Source updates require dependency installation,
 
 The default configuration is `data/config.js`. `DATA_PATH` changes the data directory; `CONFIG_PATH` selects an external configuration file. If the target configuration is absent on first start, the server tries to initialize it from the legacy/bundled root configuration.
 
-Normal startup merges defaults, configuration and environment variables. WebDAV restoration can subsequently reload remote configuration and accounts, so environment variables do not universally remain the final authority. Check the active path and effective values in the console.
+Normal startup merges defaults, configuration and environment variables. Explicitly enabled WebDAV startup restoration can subsequently reload remote configuration and accounts; manual restoration requires a service restart. Check the active path and effective values in the console.
 
 Environment changes need a process restart or container recreation. Some console changes apply immediately; listener/path changes can require restart and reconnection.
 
@@ -389,8 +416,8 @@ Defaults below refer to code defaults. Bundled configuration, saved values and i
 | `WEBDAV_BACKUP_PATH` | `webdav.backupPath` | WebDAV remote backup path | `/lx-sync-backups` |
 | `SYNC_INTERVAL` | `sync.interval` | WebDAV incremental sync interval (min) | `60` |
 | `BACKUP_INTERVAL` | `sync.backupInterval` | WebDAV full backup interval (hours) | `24` |
-| `WEBDAV_EXCLUDE_CACHE` | `webdav.excludeCache` | Exclude cache dir from sync (`data/cache/<user>`). When enabled, skips incremental sync & full backup (already-synced files are NOT deleted) | `false` |
-| `WEBDAV_EXCLUDE_MUSIC` | `webdav.excludeMusic` | Exclude music/download dir from sync (`data/music/<user>`). When enabled, skips incremental sync & full backup (already-synced files are NOT deleted) | `false` |
+| `WEBDAV_EXCLUDE_CACHE` | `webdav.excludeCache` | Legacy compatibility option; ordinary data backups always exclude cache | `false` |
+| `WEBDAV_EXCLUDE_MUSIC` | `webdav.excludeMusic` | Legacy fallback without explicit backup types; `backup.webdav.types` takes precedence | `false` |
 | `ENABLE_WEBPLAYER_AUTH` | `player.enableAuth` | Enable Web Player password | `false` |
 | `WEBPLAYER_PASSWORD` | `player.password` | Web Player password | `123456` |
 | `DISABLE_TELEMETRY` | `disableTelemetry` | Disable anonymous telemetry and update notifications | `false` |
@@ -404,7 +431,7 @@ Defaults below refer to code defaults. Bundled configuration, saved values and i
 | `ENABLE_LOGIN_USER_CACHE_RESTRICTION` | `user.enableLoginCacheRestriction` | Enable cache settings restriction for logged-in non-admin users | `false` |
 | `ENABLE_CACHE_SIZE_LIMIT` | `user.enableCacheSizeLimit` | Enable cache size limit (auto-cleanup via LRU) | `false` |
 | `CACHE_SIZE_LIMIT` | `user.cacheSizeLimit` | Cache size limit in MB | `2000` |
-| `CONFIG_BACKUP_ENABLE` | `configBackup.enable` | Enable automatic config.js backup (creates daily backup copy) | `true` |
+| `CONFIG_BACKUP_ENABLE` | `configBackup.enable` | Enable automatic config.js backup (default: every 24 hours) | `true` |
 | `CONFIG_BACKUP_RETENTION_DAYS` | `configBackup.retentionDays` | Config backup retention period in days (auto cleans up expired backups) | `7` |
 | `CONFIG_BACKUP_DIR` | `configBackup.dir` | Backup directory, relative to data; empty uses data/backups | `empty` |
 | `SNAPSHOT_BACKUP_PATH` | `snapshot.backupPath` | Custom storage path for playlist snapshots (absolute or relative to `./data`) | - |
@@ -426,13 +453,13 @@ Defaults below refer to code defaults. Bundled configuration, saved values and i
 | `SUBSONIC_PLAY_CACHE_FIRST` | `subsonic.playCacheFirst` | Prefer streaming local cached/downloaded files on Subsonic playback (default off, to avoid server egress) | `false` |
 | `SUBSONIC_QUALITY_ENABLED` | `subsonic.quality.enabled` | Enable Subsonic audio quality selection | `true` |
 | `SUBSONIC_QUALITY_PRIORITY` | `subsonic.quality.priority` | Subsonic audio quality priority order (e.g. `flac,320k,128k`) | `flac,320k,128k` |
+| `SUBSONIC_SOURCE_PRIORITY` | `subsonic.source.priority` | Cross-platform candidate priority | `kw,tx,wy,mg,kg` |
+| `SUBSONIC_SOURCE_CROSS_PLATFORM` | `subsonic.source.crossPlatform` | Allow cross-platform candidate lookup | `true` |
+| `SUBSONIC_SOURCE_AUTOSWITCH_CUSTOM` | `subsonic.source.autoSwitchCustom` | Try other custom scripts on the same platform | `true` |
 | `ARTIST_MAX_FETCH_PAGES` | `artist.maxFetchPages` | Maximum fetch pages for artist tracks | `20` |
 | `CACHE_NAMING_PATTERN` | `cache.namingPattern` | simple, standard, singer_name_quality_album, singer_name, name_singer | `simple` |
 | `SYSTEM_ALLOW_UNSAFE_VM` | `system.allowUnsafeVM` | Allow VM mode custom source scripts (note security risks) | `false` |
 | `LX_USER_<username>` | `users` | Create account using a password string | — |
-| `SUBSONIC_SOURCE_PRIORITY` | `subsonic.source.priority` | Cross-platform candidate priority | `kw,tx,wy,mg,kg` |
-| `SUBSONIC_SOURCE_CROSS_PLATFORM` | `subsonic.source.crossPlatform` | Allow cross-platform candidate lookup | `true` |
-| `SUBSONIC_SOURCE_AUTOSWITCH_CUSTOM` | `subsonic.source.autoSwitchCustom` | Try other custom scripts on the same platform | `true` |
 
 Boolean values are case-insensitive: `true/1/yes/y/on` and `false/0/no/n/off`.
 
@@ -493,6 +520,10 @@ The project includes PostHog statistics and version/announcement notification lo
 
 
 ## 🤝 Credits & Acknowledgements
+
+Want to help with the server, player, Subsonic support, tests, or documentation? See [Contributing opportunities](RECRUITING.md) (in Chinese). You can start with a small issue; there is no long-term commitment required.
+
+Base your work on `dev` and open regular pull requests against `dev`. Maintainers merge `dev` into `main` when preparing a release. Before contributing, read the [contribution guide](CONTRIBUTING.md), [maintenance and release process](GOVERNANCE.md), and [code of conduct](CODE_OF_CONDUCT.md) (currently in Chinese).
 
 - Forked from [lyswhut/lx-music-sync-server](https://github.com/lyswhut/lx-music-sync-server).
 -  by [lx-music-desktop](https://github.com/lyswhut/lx-music-desktop).

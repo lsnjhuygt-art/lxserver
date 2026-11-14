@@ -4,26 +4,157 @@
  */
 
 /**
- * LX Studio Reference Dual VU Meter Animation
- * Bespoke audiophile stereo VU meter console designed for LX Music.
- * Features brushed dark titanium faceplate, ambient incandescent lamp glow,
- * high-precision dB scales, dynamic peak overload LEDs, and IEC ballistic needles.
- * Fully stretchable and responsive for mobile and desktop window resizing with zero clipping.
+ * LX Studio dual VU meter.
+ * Each profile (vuMeterTheme) is a complete printed instrument ported from the approved
+ * industrial design study: machined frame, black well, printed face, glass, elliptical scale,
+ * typography, pointer and pivot hub. Geometry lives in a 620×326 design space.
+ * Calibration is shared: mapVuToNorm puts 0 VU at norm 0.80, -20 VU at 0.08 and +3 VU at 1.0,
+ * and every design maps -20 VU to its scale start and +3 VU to its scale end.
+ * Add a new profile with LXStudioVUMeterAnimation.registerDesign(id, design).
  */
-/**
- * LX Studio Reference Dual VU Meter Animation
- * Restrained modern audiophile stereo VU meter console designed for LX Music.
- * Features a broad shallow sweeping arc, hidden pivot below bezel, high-contrast ivory needle,
- * calibrated 0 VU = -18 dBFS ANSI C16.5 300ms ballistics, dedicated digital clip indicators,
- * and WCAG-compliant legible typography with zero channel/needle collisions.
- */
+const VU_NORM_ZERO = 0.8;
+const VU_SCALE_ANCHORS = [
+    { vu: -30, norm: 0.00 },
+    { vu: -20, norm: 0.08 },
+    { vu: -15, norm: 0.20 },
+    { vu: -10, norm: 0.32 },
+    { vu:  -7, norm: 0.44 },
+    { vu:  -5, norm: 0.54 },
+    { vu:  -3, norm: 0.64 },
+    { vu:  -1, norm: 0.74 },
+    { vu:   0, norm: 0.80 },
+    { vu:   1, norm: 0.8666667 },
+    { vu:   2, norm: 0.9333333 },
+    { vu:   3, norm: 1.00 }
+];
+const mapVuToNorm = vu => {
+    if (vu <= -30) return 0;
+    if (vu >= 3) return Math.min(1.02, 1 + (vu - 3) * 0.01);
+    for (let i = 0; i < VU_SCALE_ANCHORS.length - 1; i++) {
+        const lower = VU_SCALE_ANCHORS[i];
+        const upper = VU_SCALE_ANCHORS[i + 1];
+        if (vu >= lower.vu && vu <= upper.vu) {
+            const fraction = (vu - lower.vu) / (upper.vu - lower.vu);
+            return lower.norm + fraction * (upper.norm - lower.norm);
+        }
+    }
+    return 0;
+};
+
+// Printed scale position (0 = -20 VU at the scale start, 1 = +3 VU at the scale end).
+// The small overrun lets the pointer travel onto the stop pins.
+const VU_SCALE_NORM_MIN = mapVuToNorm(-20);
+const VU_SCALE_P_MIN = -0.03;
+const VU_SCALE_P_MAX = 1.03;
+const vuNormToScale = norm => Math.max(VU_SCALE_P_MIN, Math.min(VU_SCALE_P_MAX, (norm - VU_SCALE_NORM_MIN) / (1 - VU_SCALE_NORM_MIN)));
+const vuMarks = points => points.map(([vu, label]) => ({
+    vu,
+    label: label || null,
+    norm: mapVuToNorm(vu),
+    major: !!label,
+    hot: vu >= 0
+}));
+const vuPowerMarks = points => points.map(([vu, label]) => ({ vu, label, norm: mapVuToNorm(vu), hot: vu > 0 }));
+
+const LX_VU_FONT_SANS = '"Avenir Next", Avenir, "Segoe UI", "Helvetica Neue", Arial, sans-serif';
+const LX_VU_FONT_SERIF = 'Georgia, "Times New Roman", serif';
+const LX_VU_DEFAULT_THEME = 'study-nocturne';
+
+const LX_VU_DIAL_DESIGNS = {
+    // Smoked-titanium reference meter: wide shallow sweep, hairline nickel pointer, warm diffuser.
+    'study-nocturne': {
+        key: 'nocturne', name: 'Nocturne', scale: 'essential',
+        face: ['#323536', '#202425', '#15191a'], rim: ['#f1e4c8', '#706d66', '#171817'],
+        ink: '#e5ded0', softInk: '#9da09c', accent: '#c5a36d', hot: '#c9654f',
+        arc: 'double', tick: 'hair', pointer: 'hairline',
+        geometry: { start: -148, sweep: 116, radius: 185, pivotY: 257, scaleX: 1.72 },
+        type: LX_VU_FONT_SANS, weight: 600, diffuser: { color: '216, 196, 159', alpha: 0.12 },
+        caption: 'IEC 60268-17',
+        marks: vuMarks([[-20, '-20'], [-15], [-10, '-10'], [-7], [-5, '-5'], [-3], [-1], [0, '0'], [1], [2], [3, '+3']]),
+        secondary: null
+    },
+    // Broadcast meter on lamp-lit ivory: double rail, serif numerals, tapered blade, watts sub-scale.
+    'study-heritage': {
+        key: 'heritage', name: 'Heritage', scale: 'broadcast',
+        face: ['#fffaf0', '#f0e2c5', '#d9c39d'], rim: ['#f5e1b5', '#b39765', '#4b3b24'],
+        ink: '#332a1e', softInk: '#75664f', accent: '#826843', hot: '#bf4436',
+        arc: 'double', tick: 'bar', pointer: 'blade',
+        geometry: { start: -155, sweep: 130, radius: 194, pivotY: 269, scaleX: 1.5 },
+        type: LX_VU_FONT_SERIF, weight: 500, diffuser: null,
+        caption: '8 Ω · 100 W REF @ 0 VU',
+        marks: vuMarks([[-20, '-20'], [-18], [-15, '-15'], [-12], [-10, '-10'], [-8], [-7, '-7'], [-6], [-5, '-5'], [-4], [-3, '-3'], [-2], [-1], [0, '0'], [1, '+1'], [2, '+2'], [3, '+3']]),
+        secondary: vuPowerMarks([[-20, '1'], [-10, '10'], [-5, '32'], [-3, '50'], [0, '100'], [3, '200']])
+    },
+    // Mastering meter in a champagne-brass frame: single rail, wedge graduations, counterweighted pointer.
+    'study-atelier': {
+        key: 'atelier', name: 'Atelier', scale: 'studio',
+        face: ['#292824', '#1a1b19', '#121311'], rim: ['#f2deb4', '#a7844b', '#28231b'],
+        ink: '#e7d3ae', softInk: '#a18f70', accent: '#d0ad73', hot: '#cf674f',
+        arc: 'single', tick: 'wedge', pointer: 'counterweight',
+        geometry: { start: -158, sweep: 136, radius: 191, pivotY: 270, scaleX: 1.48 },
+        type: LX_VU_FONT_SANS, weight: 600, diffuser: null,
+        caption: 'IEC 60268-17',
+        marks: vuMarks([[-20, '-20'], [-17], [-13, '-13'], [-10], [-8, '-8'], [-6], [-5, '-5'], [-4], [-3, '-3'], [-2], [-1], [0, '0'], [1, '+1'], [2, '+2'], [3, '+3']]),
+        secondary: null
+    },
+    // Porcelain reference meter: open shallow sweep, fine charcoal indices, blue-steel hairline.
+    'study-riviera': {
+        key: 'riviera', name: 'Riviera', scale: 'open',
+        face: ['#f1f0e9', '#d9d9d1', '#c5c6c0'], rim: ['#fafaf5', '#a9aaa5', '#4b4d4a'],
+        ink: '#252923', softInk: '#777b75', accent: '#6d7771', hot: '#bd5947',
+        arc: 'double', tick: 'hair', pointer: 'hairline', pointerColors: ['#172128', '#26363f', '#10171b'],
+        geometry: { start: -152, sweep: 124, radius: 194, pivotY: 267, scaleX: 1.5 },
+        type: LX_VU_FONT_SANS, weight: 600, diffuser: null,
+        caption: 'IEC 60268-17',
+        marks: vuMarks([[-20, '-20'], [-15], [-10, '-10'], [-5], [-3], [0, '0'], [3, '+3']]),
+        secondary: null
+    },
+    // Cobalt mastering instrument: dense dB scale, 8 Ω power arc, vermilion-tipped blade.
+    'study-cobalt': {
+        key: 'cobalt', name: 'Cobalt', scale: 'mastering',
+        face: ['#16345a', '#0c2343', '#08172d'], rim: ['#c9d6df', '#576d82', '#111923'],
+        ink: '#dce9ef', softInk: '#9cb6c5', accent: '#80bad1', hot: '#ff785f',
+        arc: 'single', tick: 'bar', pointer: 'blade',
+        geometry: { start: -158, sweep: 136, radius: 191, pivotY: 270, scaleX: 1.48 },
+        type: LX_VU_FONT_SANS, weight: 600, diffuser: { color: '83, 170, 255', alpha: 0.25 },
+        caption: '8 Ω · 100 W REF @ 0 VU',
+        marks: vuMarks([[-20, '-20'], [-18], [-15, '-15'], [-12, '-12'], [-10], [-9, '-9'], [-8], [-7], [-6, '-6'], [-5], [-4, '-4'], [-3, '-3'], [-2, '-2'], [-1], [0, '0'], [1, '+1'], [2, '+2'], [3, '+3']]),
+        secondary: vuPowerMarks([[-18, '1.6'], [-12, '6'], [-6, '25'], [-3, '50'], [0, '100'], [3, '200']])
+    }
+};
+
+const LX_VU_RAD = Math.PI / 180;
+// Same projection as the design study: an ellipse around (cx, cy) stretched horizontally by scaleX.
+const vuDesignPoint = (deg, radius, cx, cy, scaleX) => [
+    cx + Math.cos(deg * LX_VU_RAD) * radius * scaleX,
+    cy + Math.sin(deg * LX_VU_RAD) * radius
+];
+
+const normalizeVuTheme = theme => {
+    if (theme && Object.prototype.hasOwnProperty.call(LX_VU_DIAL_DESIGNS, theme)) return theme;
+    return LX_VU_DEFAULT_THEME;
+};
+// Phones get no VU meter: the instrument needs desktop width to stay legible.
+const isVuMobileViewport = () => typeof window !== 'undefined' && typeof window.innerWidth === 'number' && window.innerWidth > 0 && window.innerWidth < 768;
+// Design-space window drawn per pod. The compact footer crops to the scale band and hides the pivot.
+const LX_VU_VIEWPORT = { full: { x: 0, y: 0, w: 620, h: 326 }, compact: { x: 0, y: 36, w: 620, h: 214 } };
+const vuHexA = (hex, a) => {
+    const v = parseInt(hex.slice(1), 16);
+    return `rgba(${(v >> 16) & 255}, ${(v >> 8) & 255}, ${v & 255}, ${a})`;
+};
+const vuLabelPriority = vu => (vu === 0 ? 0 : (vu === -20 || vu === 3) ? 1 : vu % 5 === 0 ? 2 : 3);
+const vuBoxesOverlap = (a, b) => a.x0 < b.x1 && b.x0 < a.x1 && a.y0 < b.y1 && b.y0 < a.y1;
+
 class LXStudioVUMeterAnimation {
     constructor(options = {}) {
         this.options = options;
         this.isCompact = !!options.isCompact;
         this.needleNormL = 0.0;
         this.needleNormR = 0.0;
+        this.rollingPeakRMS = -8.0;
         this.lastTime = performance.now();
+        this.timeBufL = null;
+        this.timeBufR = null;
     }
 
     isLightMode() {
@@ -49,30 +180,7 @@ class LXStudioVUMeterAnimation {
     }
 
     vuToNorm(vu) {
-        if (vu <= -60) return 0.0;
-        if (vu >= 3) return 1.0;
-        const table = [
-            { vu: -60, norm: 0.00 },
-            { vu: -50, norm: 0.12 },
-            { vu: -40, norm: 0.24 },
-            { vu: -30, norm: 0.36 },
-            { vu: -20, norm: 0.48 },
-            { vu: -10, norm: 0.62 },
-            { vu:  -5, norm: 0.74 },
-            { vu:  -3, norm: 0.78 },
-            { vu:  -1, norm: 0.82 },
-            { vu:   0, norm: 0.85 },
-            { vu:   1, norm: 0.90 },
-            { vu:   2, norm: 0.95 },
-            { vu:   3, norm: 1.00 }
-        ];
-        for (let i = 0; i < table.length - 1; i++) {
-            if (vu >= table[i].vu && vu <= table[i + 1].vu) {
-                const frac = (vu - table[i].vu) / (table[i + 1].vu - table[i].vu);
-                return table[i].norm + frac * (table[i + 1].norm - table[i].norm);
-            }
-        }
-        return 0.0;
+        return mapVuToNorm(vu);
     }
 
     draw(data, ctx) {
@@ -86,7 +194,8 @@ class LXStudioVUMeterAnimation {
         this.lastTime = now;
 
         const audio = document.getElementById('audio-player');
-        const isPlaying = audio && !audio.paused && (audio.currentTime > 0 || audio.readyState > 1);
+        const isMutedOrZero = audio && (audio.muted || audio.volume === 0);
+        const isPlaying = audio && !audio.paused && !isMutedOrZero && (audio.currentTime > 0 || audio.readyState > 1);
 
         let targetNormL = 0.0;
         let targetNormR = 0.0;
@@ -122,23 +231,46 @@ class LXStudioVUMeterAnimation {
 
             // Fallback to frequency data if time domain is flat
             if (rmsL < 1e-4 && rmsR < 1e-4 && data && data.length > 0) {
-                let sumSq = 0;
+                let sumEnergy = 0;
+                let count = 0;
                 for (let i = 0; i < data.length; i++) {
-                    const v = data[i] / 255;
-                    sumSq += v * v;
+                    const byteVal = data[i];
+                    if (byteVal > 0) {
+                        const db = -100 + (byteVal / 255) * 70;
+                        const lin = Math.pow(10, db / 20);
+                        sumEnergy += lin * lin;
+                        count++;
+                    }
                 }
-                const rms = Math.sqrt(sumSq / data.length);
-                rmsL = rms;
-                rmsR = rms;
+                if (count > 0) {
+                    const rms = Math.sqrt(sumEnergy);
+                    rmsL = rms;
+                    rmsR = rms;
+                }
             }
 
-            // 2. Calibrated 0 VU = -18 dBFS Reference (When PCM is available)
+            // 2. Calibrated Master Reference with Dynamic Headroom Tracking
             if (rmsL > 1e-4 || rmsR > 1e-4) {
                 const dBFS_L = rmsL > 1e-5 ? 20 * Math.log10(rmsL) : -100;
                 const dBFS_R = rmsR > 1e-5 ? 20 * Math.log10(rmsR) : -100;
+                const maxDbfs = Math.max(dBFS_L, dBFS_R);
 
-                const vuL = dBFS_L - (-18);
-                const vuR = dBFS_R - (-18);
+                // Dynamically track the material's peak loudness (mastered music vs dialogue/video)
+                // so the VU needle always dances in its expressive sweet spot (-10 VU to 0 VU / +1 VU)
+                // without getting stuck at +3 max or pinned at 0.
+                if (maxDbfs > -45) {
+                    if (maxDbfs > this.rollingPeakRMS) {
+                        this.rollingPeakRMS += (maxDbfs - this.rollingPeakRMS) * Math.min(1.0, dt * 4.0);
+                    } else {
+                        this.rollingPeakRMS += (maxDbfs - this.rollingPeakRMS) * Math.min(1.0, dt * 0.25);
+                    }
+                }
+                // PCM RMS can approach 0 dBFS for heavily limited material. Let the
+                // shared stereo reference follow it instead of pinning both needles.
+                const effectiveRef = Math.max(-18.0, Math.min(0.5, this.rollingPeakRMS + 0.5));
+
+                const vuL = dBFS_L - effectiveRef;
+                const vuR = dBFS_R - effectiveRef;
 
                 targetNormL = this.vuToNorm(vuL);
                 targetNormR = this.vuToNorm(vuR);
@@ -149,35 +281,87 @@ class LXStudioVUMeterAnimation {
                 const vol = typeof audio.volume === 'number' ? audio.volume : 1.0;
                 // Typical musical rhythm harmonics (~126 BPM)
                 const beat1 = Math.pow(Math.max(0, Math.sin(t * Math.PI * 2.1)), 2.6);
-                const beat2 = Math.pow(Math.max(0, Math.sin((t + 0.22) * Math.PI * 1.05)), 2.0) * 0.65;
-                const swingL = Math.sin(t * 3.4) * 0.07 + Math.cos(t * 1.1) * 0.11;
-                const swingR = Math.cos(t * 3.4 + 0.4) * 0.07 + Math.sin(t * 1.1 + 0.45) * 0.11;
-                const microJitter = (Math.sin(t * 16.7) + Math.cos(t * 28.3)) * 0.03;
+                const beat2 = Math.pow(Math.max(0, Math.sin((t + 0.22) * Math.PI * 1.05)), 2.0) * 0.45;
+                const swingL = Math.sin(t * 3.4) * 0.05 + Math.cos(t * 1.1) * 0.07;
+                const swingR = Math.cos(t * 3.4 + 0.4) * 0.05 + Math.sin(t * 1.1 + 0.45) * 0.07;
+                const microJitter = (Math.sin(t * 16.7) + Math.cos(t * 28.3)) * 0.02;
 
-                // Base level around -10VU ~ -3VU, rhythmic punch up to 0VU / +1VU
-                const dynamicBase = 0.58 + beat1 * 0.25 + beat2 * 0.13;
-                targetNormL = Math.max(0.08, Math.min(0.96, (dynamicBase + swingL + microJitter) * (0.35 + 0.65 * vol)));
-                targetNormR = Math.max(0.08, Math.min(0.96, (dynamicBase + swingR - microJitter) * (0.35 + 0.65 * vol)));
+                // Base level around -10 VU to -5 VU, with rhythmic peaks near 0 VU.
+                const dynamicBase = 0.42 + beat1 * 0.35 + beat2 * 0.15;
+                targetNormL = Math.max(0.08, Math.min(0.92, (dynamicBase + swingL + microJitter) * (0.4 + 0.6 * vol)));
+                targetNormR = Math.max(0.08, Math.min(0.92, (dynamicBase + swingR - microJitter) * (0.4 + 0.6 * vol)));
             }
         }
 
-        // 3. ANSI C16.5 Standard VU Ballistics (~300 ms rise and fall integration)
-        const tau = 0.300;
-        const alpha = 1.0 - Math.exp(-dt / tau);
-        this.needleNormL += alpha * (targetNormL - this.needleNormL);
-        this.needleNormR += alpha * (targetNormR - this.needleNormR);
+        // 3. ANSI C16.5-style VU ballistics with a small, time-based moving-coil overshoot.
+        // The damped spring keeps the response smooth while retaining a little mechanical character.
+        const omega = 17.5;
+        const zeta = 0.82;
+        this.velL = this.velL || 0;
+        this.velR = this.velR || 0;
+        const steps = Math.max(1, Math.ceil(dt / 0.008));
+        const h = dt / steps;
+        for (let s = 0; s < steps; s++) {
+            this.velL += (omega * omega * (targetNormL - this.needleNormL) - 2 * zeta * omega * this.velL) * h;
+            this.velR += (omega * omega * (targetNormR - this.needleNormR) - 2 * zeta * omega * this.velR) * h;
+            this.needleNormL += this.velL * h;
+            this.needleNormR += this.velR * h;
+        }
+        const stop = (n, v) => {
+            if (n < 0) return [0, 0];
+            if (n > 1.03) return [1.03, 0];
+            return [n, v];
+        };
+        [this.needleNormL, this.velL] = stop(this.needleNormL, this.velL);
+        [this.needleNormR, this.velR] = stop(this.needleNormR, this.velR);
 
         this.renderConsole(ctx, width, height, this.needleNormL, this.needleNormR, this.isCompact);
     }
 
+    getDesign(theme) {
+        return LX_VU_DIAL_DESIGNS[normalizeVuTheme(theme)];
+    }
+
+    resolveTheme() {
+        const saved = typeof window !== 'undefined' && window.settings && window.settings.vuMeterTheme;
+        return normalizeVuTheme(saved || this.options.theme);
+    }
+
+    getScaleMarks(theme) {
+        return this.getDesign(theme).marks;
+    }
+
+    // Angle (design degrees) of a calibrated norm on the profile's printed scale
+    scaleAngle(theme, norm) {
+        const g = this.getDesign(theme).geometry;
+        return g.start + g.sweep * vuNormToScale(norm);
+    }
+
+    static registerDesign(id, design) {
+        if (id && design) LX_VU_DIAL_DESIGNS[id] = design;
+    }
+
+    static normalizeTheme(theme) {
+        return normalizeVuTheme(theme);
+    }
+
+    pixelRatio(ctx) {
+        const c = ctx && ctx.canvas;
+        if (c && c.clientWidth > 0 && c.width > 0) return Math.max(1, c.width / c.clientWidth);
+        return (typeof window !== 'undefined' && window.devicePixelRatio) || 1;
+    }
+
     renderConsole(ctx, width, height, levelL, levelR, isCompact) {
         ctx.save();
-
-        // 1. 彻底清空并绘制 100% 实体防透光底板 (Solid Anti-bleed Baseplate)
         ctx.clearRect(0, 0, width, height);
+        if (isVuMobileViewport()) {
+            ctx.restore();
+            return;
+        }
 
-        const theme = (window.settings && window.settings.vuMeterTheme) || this.options.theme || 'vintage-amber';
+        const D = this.getDesign(this.resolveTheme());
         const isLight = this.isLightMode();
+        const dpr = this.pixelRatio(ctx);
 
         const marginX = isCompact ? 3 : 6;
         const marginY = isCompact ? 2 : 5;
@@ -185,15 +369,10 @@ class LXStudioVUMeterAnimation {
         const panelH = height - marginY * 2;
         const panelX = marginX;
         const panelY = marginY;
-
-        const isMobilePod = isCompact && (panelW < 440 || (typeof window !== 'undefined' && window.innerWidth < 768));
-        const scale = isMobilePod
-            ? Math.min(panelW / 320, panelH / 40)
-            : Math.min(panelW / (isCompact ? 500 : 840), panelH / (isCompact ? 68 : 210));
+        const scale = Math.min(panelW / (isCompact ? 500 : 840), panelH / (isCompact ? 68 : 210));
         const cornerR = (isCompact ? 10 : 12) * scale;
 
         if (isCompact) {
-            // 播放栏紧凑模式：柔和磨砂卡片，与播放栏融为一体，避免硬件外壳的突兀感
             ctx.fillStyle = isLight ? 'rgba(255, 255, 255, 0.96)' : 'rgba(17, 20, 26, 0.96)';
             this.roundRect(ctx, panelX, panelY, panelW, panelH, cornerR);
             ctx.fill();
@@ -202,496 +381,451 @@ class LXStudioVUMeterAnimation {
             this.roundRect(ctx, panelX + 0.5, panelY + 0.5, panelW - 1, panelH - 1, cornerR);
             ctx.stroke();
         } else {
-        // 100% 实体防穿透遮蔽基底
-        ctx.fillStyle = isLight ? '#f8fafc' : '#080a0f';
-        this.roundRect(ctx, panelX - 1, panelY - 1, panelW + 2, panelH + 2, cornerR);
-        ctx.fill();
-
-        // 2. 现代机架母带硬件外壳 (Precision Aircraft Aluminum / Obsidian Chassis)
-        if (isLight) {
-            ctx.shadowColor = 'rgba(0, 0, 0, 0.08)';
-            ctx.shadowBlur = 8 * scale;
-            ctx.shadowOffsetY = 2 * scale;
-            const faceGrad = ctx.createLinearGradient(panelX, panelY, panelX, panelY + panelH);
-            faceGrad.addColorStop(0, '#ffffff');
-            faceGrad.addColorStop(0.35, '#f8fafc');
-            faceGrad.addColorStop(0.75, '#f1f5f9');
-            faceGrad.addColorStop(1, '#e2e8f0');
-            ctx.fillStyle = faceGrad;
+            const chassis = ctx.createLinearGradient(panelX, panelY, panelX, panelY + panelH);
+            const stops = isLight ? ['#ffffff', '#f1f5f9', '#e2e8f0'] : ['#1a1d24', '#121419', '#090a0d'];
+            chassis.addColorStop(0, stops[0]);
+            chassis.addColorStop(0.5, stops[1]);
+            chassis.addColorStop(1, stops[2]);
+            ctx.fillStyle = chassis;
             this.roundRect(ctx, panelX, panelY, panelW, panelH, cornerR);
             ctx.fill();
-            ctx.shadowColor = 'transparent';
-
-            // Chamfer Inset Highlight
-            ctx.strokeStyle = 'rgba(255, 255, 255, 0.95)';
-            ctx.lineWidth = 1 * scale;
+            ctx.strokeStyle = isLight ? 'rgba(148, 163, 184, 0.40)' : 'rgba(255, 255, 255, 0.09)';
+            ctx.lineWidth = 0.8 * scale;
             this.roundRect(ctx, panelX + 0.5, panelY + 0.5, panelW - 1, panelH - 1, cornerR);
             ctx.stroke();
-
-            // Precision Hairline Contour
-            ctx.strokeStyle = 'rgba(148, 163, 184, 0.40)';
-            ctx.lineWidth = 0.8 * scale;
-            this.roundRect(ctx, panelX, panelY, panelW, panelH, cornerR);
-            ctx.stroke();
-        } else {
-            const faceGrad = ctx.createLinearGradient(panelX, panelY, panelX, panelY + panelH);
-            if (theme === 'champagne-gold') {
-                faceGrad.addColorStop(0, '#2b251d');
-                faceGrad.addColorStop(0.5, '#1e1a14');
-                faceGrad.addColorStop(1, '#14110d');
-            } else {
-                faceGrad.addColorStop(0, '#1a1d24');
-                faceGrad.addColorStop(0.5, '#121419');
-                faceGrad.addColorStop(1, '#090a0d');
-            }
-            ctx.fillStyle = faceGrad;
-            this.roundRect(ctx, panelX, panelY, panelW, panelH, cornerR);
-            ctx.fill();
-
-            // Chamfer Edge
-            ctx.strokeStyle = theme === 'champagne-gold' ? 'rgba(218, 185, 120, 0.25)' : 'rgba(255, 255, 255, 0.09)';
-            ctx.lineWidth = 1 * scale;
-            this.roundRect(ctx, panelX + 0.5, panelY + 0.5, panelW - 1, panelH - 1, cornerR);
-            ctx.stroke();
-
-            // Outer Rim
-            ctx.strokeStyle = 'rgba(0, 0, 0, 0.65)';
-            ctx.lineWidth = 0.8 * scale;
-            this.roundRect(ctx, panelX, panelY, panelW, panelH, cornerR);
-            ctx.stroke();
-        }
         }
 
-        // 3. 黄金比例空间排版
-        const padX = (isCompact ? (isMobilePod ? 4 : 6) : 12) * scale;
-        const padY = (isCompact ? (isMobilePod ? 3 : 5) : 8) * scale;
+        const padX = (isCompact ? 4 : 12) * scale;
+        const padY = (isCompact ? 3 : 8) * scale;
         const innerX = panelX + padX;
         const innerY = panelY + padY;
         const innerW = panelW - padX * 2;
         const innerH = panelH - padY * 2;
+        const centerW = (isCompact ? 26 : 72) * scale;
+        const gap = (isCompact ? 3 : 10) * scale;
+        const meterW = (innerW - centerW - gap * 2) / 2;
+        const leftX = innerX;
+        const centerX = leftX + meterW + gap;
+        const rightX = centerX + centerW + gap;
+        const o = { compact: !!isCompact, dpr };
 
-        if (isMobilePod) {
-            // 手机移动端：自适应单表盘·同轴双指针 (Dual-Needle Studio VU)
-            this.drawSingleStereoPod(ctx, innerX, innerY, innerW, innerH, levelL, levelR, scale, theme, isLight);
-        } else {
-            // PC 紧凑端与详情页：双表头与中桥
-            const centerW = (isCompact ? 26 : 72) * scale;
-            const gap = (isCompact ? 3 : 10) * scale;
-            const meterW = (innerW - centerW - gap * 2) / 2;
-            const meterH = innerH;
-
-            const leftX = innerX;
-            const centerX = leftX + meterW + gap;
-            const rightX = centerX + centerW + gap;
-
-            this.drawMeterPod(ctx, leftX, innerY, meterW, meterH, levelL, scale, 'L', isCompact, theme, isLight);
-            this.drawCenterConsole(ctx, centerX, innerY, centerW, meterH, scale, isCompact, theme, isLight, levelL, levelR);
-            this.drawMeterPod(ctx, rightX, innerY, meterW, meterH, levelR, scale, 'R', isCompact, theme, isLight);
-        }
-
+        this.drawMeterPod(ctx, leftX, innerY, meterW, innerH, levelL, 'L', D, o);
+        this.drawCenterConsole(ctx, centerX, innerY, centerW, innerH, scale, isCompact, D, isLight, levelL, levelR);
+        this.drawMeterPod(ctx, rightX, innerY, meterW, innerH, levelR, 'R', D, o);
         ctx.restore();
     }
 
-    drawMeterPod(ctx, x, y, w, h, level, scale, channelTitle, isCompact, theme, isLight) {
-        ctx.save();
-        const podR = (isCompact ? 8 : 8) * scale;
+    // Maps the 620×326 design space onto a pod. Horizontal stretch is limited so the dial keeps its wide look.
+    podLayout(D, x, y, w, h, compact) {
+        const vp = compact ? LX_VU_VIEWPORT.compact : LX_VU_VIEWPORT.full;
+        let kx = w / vp.w;
+        let ky = h / vp.h;
+        if (kx > ky * 1.3) kx = ky * 1.3;
+        if (ky > kx * 1.05) ky = kx * 1.05;
+        const rw = vp.w * kx;
+        const rh = vp.h * ky;
+        const rx = x + (w - rw) / 2;
+        const ry = y + (h - rh) / 2;
+        const k = Math.min(kx, ky);
+        const X = dx => rx + (dx - vp.x) * kx;
+        const Y = dy => ry + (dy - vp.y) * ky;
+        const g = D.geometry;
+        const inset = d => ({ x: rx + d * k, y: ry + d * k, w: rw - 2 * d * k, h: rh - 2 * d * k });
+        return {
+            compact, vp, rx, ry, rw, rh, kx, ky, k, X, Y, inset,
+            frame: inset(3), well: inset(9), face: inset(15), clip: inset(16),
+            pivot: [X(310), Y(g.pivotY)],
+            angleOf: p => g.start + g.sweep * p,
+            pt: (deg, r) => {
+                const [dx, dy] = vuDesignPoint(deg, r, 310, g.pivotY, g.scaleX);
+                return [X(dx), Y(dy)];
+            }
+        };
+    }
 
-        // 1. 视窗边界裁剪与防溢出
+    frameGradient(ctx, D, x, y, w, h) {
+        const grad = ctx.createLinearGradient(x, y, x + w, y + h);
+        grad.addColorStop(0, D.rim[0]);
+        grad.addColorStop(0.18, D.rim[1]);
+        grad.addColorStop(0.49, D.rim[2]);
+        grad.addColorStop(0.77, D.rim[1]);
+        grad.addColorStop(1, D.rim[0]);
+        return grad;
+    }
+
+    setLetterSpacing(ctx, px) {
+        if ('letterSpacing' in ctx) ctx.letterSpacing = `${px}px`;
+    }
+
+    // Printed text: letter spacing trails the last glyph, so shift centred text back by half a space.
+    printText(ctx, text, x, y, font, color, spacing = 0) {
+        ctx.font = font;
+        ctx.fillStyle = color;
+        ctx.textAlign = 'center';
+        this.setLetterSpacing(ctx, spacing);
+        ctx.fillText(text, x + spacing / 2, y);
+        this.setLetterSpacing(ctx, 0);
+    }
+
+    // Places scale numerals radially inside the graduations; any numeral that would touch a
+    // neighbour or leave the face is dropped (important numerals are placed first).
+    layoutScaleLabels(ctx, D, L, dpr = 1, withSecondary = false) {
+        const g = D.geometry;
+        const k = L.k;
+        const minFont = (L.compact ? 8 : 9) * dpr;
+        const innerR = D.arc === 'single' ? g.radius - (D.tick === 'wedge' ? 12 : 7) : g.radius - 15;
+        const gap = Math.max(2 * dpr, 3 * k);
+        const pad = 1.5 * dpr;
+        const face = L.clip;
+        const placed = [];
+        const dist = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1]);
+        const place = (mark, labelR, innerDist, size, color, group) => {
+            ctx.font = `${D.weight} ${size.toFixed(2)}px ${D.type}`;
+            const tw = ctx.measureText(mark.label).width;
+            const th = size * 0.74;
+            const deg = L.angleOf(vuNormToScale(mark.norm));
+            const base = L.pt(deg, g.radius);
+            const u0 = base[0] - L.pivot[0];
+            const u1 = base[1] - L.pivot[1];
+            const ul = Math.hypot(u0, u1) || 1;
+            const ux = u0 / ul;
+            const uy = u1 / ul;
+            const half = Math.abs(ux) * tw / 2 + Math.abs(uy) * th / 2;
+            const d = Math.max(dist(base, L.pt(deg, labelR)), innerDist(deg) + gap + half);
+            const lx = base[0] - ux * d;
+            const ly = base[1] - uy * d;
+            if (lx - tw / 2 < face.x || lx + tw / 2 > face.x + face.w || ly - th / 2 < face.y || ly + th / 2 > face.y + face.h) return;
+            const box = { x0: lx - tw / 2 - pad, x1: lx + tw / 2 + pad, y0: ly - th / 2 - pad, y1: ly + th / 2 + pad };
+            if (placed.some(p => vuBoxesOverlap(p.box, box))) return;
+            placed.push({ text: mark.label, vu: mark.vu, x: lx, y: ly, size, color, font: ctx.font, box, group });
+        };
+        const minTick = L.compact ? 4.5 * dpr : 0;
+        const main = D.marks.map((m, i) => ({ m, i })).filter(c => c.m.label)
+            .sort((a, b) => vuLabelPriority(a.m.vu) - vuLabelPriority(b.m.vu) || a.i - b.i);
+        for (const { m } of main) {
+            const size = Math.max(minFont, ((m.label === '-20' || m.label === '+3') ? 11 : 12) * k);
+            place(m, g.radius - 28, deg => Math.max(dist(L.pt(deg, g.radius), L.pt(deg, innerR)), minTick), size, m.hot ? D.hot : D.ink, 'main');
+        }
+        if (withSecondary && D.secondary) {
+            const size = Math.max(7 * dpr, 9 * k);
+            for (const m of D.secondary) {
+                place(m, g.radius - 101, deg => dist(L.pt(deg, g.radius), L.pt(deg, g.radius - 82)), size, m.hot ? D.hot : D.softInk, 'secondary');
+            }
+        }
+        return placed.sort((a, b) => (a.group === b.group ? a.vu - b.vu : a.group === 'main' ? -1 : 1));
+    }
+
+    drawMeterPod(ctx, x, y, w, h, level, channel, D, o = {}) {
+        const compact = !!o.compact;
+        const dpr = o.dpr || 1;
+        const L = this.podLayout(D, x, y, w, h, compact);
+        const { k, pt, angleOf } = L;
+        const g = D.geometry;
+        const showDetail = !compact && k >= 0.55 * dpr;
+        const lw = (v, min) => Math.max(v * k, min * dpr);
+        const rr = (r, rad) => this.roundRect(ctx, r.x, r.y, r.w, r.h, rad * k);
+
         ctx.save();
-        this.roundRect(ctx, x, y, w, h, podR);
+        // Machined frame, black well and printed face
+        ctx.fillStyle = this.frameGradient(ctx, D, L.frame.x, L.frame.y, L.frame.w, L.frame.h);
+        rr(L.frame, 8);
+        ctx.fill();
+        ctx.strokeStyle = 'rgba(255, 255, 255, 0.28)';
+        ctx.lineWidth = lw(1.2, 0.5);
+        ctx.stroke();
+        ctx.fillStyle = '#080909';
+        rr(L.well, 5);
+        ctx.fill();
+        ctx.strokeStyle = 'rgba(0, 0, 0, 0.86)';
+        ctx.lineWidth = lw(2, 0.5);
+        ctx.stroke();
+        const F = L.face;
+        const faceGrad = ctx.createLinearGradient(F.x, F.y, F.x + F.w * 0.15, F.y + F.h);
+        faceGrad.addColorStop(0, D.face[0]);
+        faceGrad.addColorStop(0.56, D.face[1]);
+        faceGrad.addColorStop(1, D.face[2]);
+        ctx.fillStyle = faceGrad;
+        rr(F, 3);
+        ctx.fill();
+        ctx.strokeStyle = vuHexA(D.accent, 0.46);
+        ctx.lineWidth = lw(0.8, 0.5);
+        ctx.stroke();
+
+        // Glass reflection across the top of the window (bounding-box radial gradient)
+        {
+            const gx0 = F.x + 2 * k;
+            const gw = F.w - 4 * k;
+            const gy = d => F.y + (d - 15) * L.ky;
+            const top = gy(11.5);
+            const bh = gy(72) - top;
+            ctx.save();
+            ctx.globalAlpha = 0.8;
+            ctx.translate(gx0 + gw / 2, top);
+            ctx.scale(gw, bh);
+            const nx = px => (px - (gx0 + gw / 2)) / gw;
+            const ny = py => (py - top) / bh;
+            ctx.beginPath();
+            ctx.moveTo(-0.5, ny(gy(20)));
+            ctx.quadraticCurveTo(0, ny(gy(3)), 0.5, ny(gy(20)));
+            ctx.lineTo(0.5, ny(gy(72)));
+            ctx.quadraticCurveTo(0, ny(gy(45)), -0.5, ny(gy(72)));
+            ctx.closePath();
+            const glass = ctx.createRadialGradient(0, 0, 0, 0, 0, 1);
+            glass.addColorStop(0, 'rgba(255, 255, 255, 0.13)');
+            glass.addColorStop(0.5, 'rgba(255, 255, 255, 0.025)');
+            glass.addColorStop(1, 'rgba(0, 0, 0, 0.15)');
+            ctx.fillStyle = glass;
+            ctx.fill();
+            ctx.restore();
+            void nx;
+        }
+
+        ctx.save();
+        rr(L.clip, 2);
         ctx.clip();
 
-        // 2. 现代专业母带表盘表面 (Ultra-Clean Audiophile Plate)
-        if (theme === 'vintage-amber') {
-            const bgGrad = ctx.createRadialGradient(x + w / 2, y + h * 0.45, 12 * scale, x + w / 2, y + h * 0.45, Math.max(w * 0.65, h * 1.1));
-            if (isLight) {
-                bgGrad.addColorStop(0, '#fffdfa');
-                bgGrad.addColorStop(0.40, '#fef8ea');
-                bgGrad.addColorStop(0.80, '#fdecc4');
-                bgGrad.addColorStop(1, '#fbd38d');
-            } else {
-                bgGrad.addColorStop(0, '#ffe8a3');
-                bgGrad.addColorStop(0.35, '#f6c343');
-                bgGrad.addColorStop(0.75, '#d99b1a');
-                bgGrad.addColorStop(1, '#9c6600');
-            }
-            ctx.fillStyle = bgGrad;
-            ctx.fillRect(x, y, w, h);
-
-            const vigGrad = ctx.createLinearGradient(x, y, x, y + h);
-            vigGrad.addColorStop(0, isLight ? 'rgba(180, 120, 20, 0.08)' : 'rgba(80, 40, 10, 0.25)');
-            vigGrad.addColorStop(0.3, 'rgba(80, 40, 10, 0)');
-            vigGrad.addColorStop(0.7, 'rgba(80, 40, 10, 0)');
-            vigGrad.addColorStop(1, isLight ? 'rgba(160, 100, 10, 0.16)' : 'rgba(60, 30, 5, 0.38)');
-            ctx.fillStyle = vigGrad;
-            ctx.fillRect(x, y, w, h);
-
-        } else if (theme === 'ocean-blue') {
-            const bgGrad = ctx.createRadialGradient(x + w / 2, y + h * 0.40, 12 * scale, x + w / 2, y + h * 0.40, Math.max(w * 0.65, h * 1.1));
-            if (isLight) {
-                bgGrad.addColorStop(0, '#f8fafc');
-                bgGrad.addColorStop(0.45, '#e0f2fe');
-                bgGrad.addColorStop(0.85, '#bae6fd');
-                bgGrad.addColorStop(1, '#7dd3fc');
-            } else {
-                bgGrad.addColorStop(0, '#42d2ff');
-                bgGrad.addColorStop(0.35, '#12a4df');
-                bgGrad.addColorStop(0.75, '#0369a1');
-                bgGrad.addColorStop(1, '#073b64');
-            }
-            ctx.fillStyle = bgGrad;
-            ctx.fillRect(x, y, w, h);
-
-            const vigGrad = ctx.createLinearGradient(x, y, x, y + h);
-            vigGrad.addColorStop(0, isLight ? 'rgba(3, 105, 161, 0.08)' : 'rgba(0, 30, 65, 0.30)');
-            vigGrad.addColorStop(0.3, 'rgba(0, 30, 65, 0)');
-            vigGrad.addColorStop(0.7, 'rgba(0, 30, 65, 0)');
-            vigGrad.addColorStop(1, isLight ? 'rgba(2, 132, 199, 0.15)' : 'rgba(0, 20, 50, 0.45)');
-            ctx.fillStyle = vigGrad;
-            ctx.fillRect(x, y, w, h);
-
-        } else if (theme === 'cyber-cyan') {
-            // 现代极客赛博：深邃纯净黑白，绝不艳俗糊绿！
-            if (isLight) {
-                const bgGrad = ctx.createLinearGradient(x, y, x, y + h);
-                bgGrad.addColorStop(0, '#ffffff');
-                bgGrad.addColorStop(0.60, '#f0fdfa');
-                bgGrad.addColorStop(1, '#ccfbf1');
-                ctx.fillStyle = bgGrad;
-                ctx.fillRect(x, y, w, h);
-            } else {
-                const bgGrad = ctx.createLinearGradient(x, y, x, y + h);
-                bgGrad.addColorStop(0, '#0c1015');
-                bgGrad.addColorStop(0.5, '#070a0e');
-                bgGrad.addColorStop(1, '#030508');
-                ctx.fillStyle = bgGrad;
-                ctx.fillRect(x, y, w, h);
-
-                const glow = ctx.createRadialGradient(x + w / 2, y + h * 0.5, 10 * scale, x + w / 2, y + h * 0.5, w * 0.65);
-                glow.addColorStop(0, 'rgba(6, 182, 212, 0.14)');
-                glow.addColorStop(0.6, 'rgba(6, 182, 212, 0.03)');
-                glow.addColorStop(1, 'rgba(0, 0, 0, 0)');
-                ctx.fillStyle = glow;
-                ctx.fillRect(x, y, w, h);
-            }
-
-        } else if (theme === 'champagne-gold') {
-            const bgGrad = ctx.createRadialGradient(x + w / 2, y + h * 0.45, 12 * scale, x + w / 2, y + h * 0.45, Math.max(w * 0.65, h * 1.1));
-            if (isLight) {
-                bgGrad.addColorStop(0, '#ffffff');
-                bgGrad.addColorStop(0.40, '#fefce8');
-                bgGrad.addColorStop(0.80, '#fef08a');
-                bgGrad.addColorStop(1, '#fde047');
-            } else {
-                bgGrad.addColorStop(0, '#fff4cc');
-                bgGrad.addColorStop(0.35, '#fae39b');
-                bgGrad.addColorStop(0.70, '#dfba63');
-                bgGrad.addColorStop(1, '#9b7625');
-            }
-            ctx.fillStyle = bgGrad;
-            ctx.fillRect(x, y, w, h);
-
-            const vigGrad = ctx.createLinearGradient(x, y, x, y + h);
-            vigGrad.addColorStop(0, isLight ? 'rgba(113, 63, 18, 0.06)' : 'rgba(60, 45, 20, 0.25)');
-            vigGrad.addColorStop(0.3, 'rgba(60, 45, 20, 0)');
-            vigGrad.addColorStop(0.7, 'rgba(60, 45, 20, 0)');
-            vigGrad.addColorStop(1, isLight ? 'rgba(113, 63, 18, 0.14)' : 'rgba(50, 35, 10, 0.38)');
-            ctx.fillStyle = vigGrad;
-            ctx.fillRect(x, y, w, h);
-
-        } else if (theme === 'studio-monochrome') {
-            // 现代包豪斯极简母带黑白
-            const bgGrad = ctx.createRadialGradient(x + w / 2, y + h * 0.38, 12 * scale, x + w / 2, y + h * 0.38, Math.max(w * 0.65, h * 1.1));
-            if (isLight) {
-                bgGrad.addColorStop(0, '#ffffff');
-                bgGrad.addColorStop(0.65, '#f8fafc');
-                bgGrad.addColorStop(1, '#edf2f7');
-            } else {
-                bgGrad.addColorStop(0, '#191b22');
-                bgGrad.addColorStop(0.60, '#101217');
-                bgGrad.addColorStop(1, '#08090d');
-            }
-            ctx.fillStyle = bgGrad;
-            ctx.fillRect(x, y, w, h);
-
-            const vigGrad = ctx.createLinearGradient(x, y, x, y + h);
-            vigGrad.addColorStop(0, isLight ? 'rgba(0, 0, 0, 0.03)' : 'rgba(0, 0, 0, 0.35)');
-            vigGrad.addColorStop(0.3, 'rgba(0, 0, 0, 0)');
-            vigGrad.addColorStop(0.7, 'rgba(0, 0, 0, 0)');
-            vigGrad.addColorStop(1, isLight ? 'rgba(0, 0, 0, 0.08)' : 'rgba(0, 0, 0, 0.50)');
-            ctx.fillStyle = vigGrad;
-            ctx.fillRect(x, y, w, h);
-        }
-
-        // 3. 几何浅弧线参数
-        const spanMarginX = w * 0.075;
-        const scaleStartX = x + spanMarginX;
-        const scaleEndX = x + w - spanMarginX;
-        const scaleW = scaleEndX - scaleStartX;
-
-        const baseCenterY = isCompact ? (y + h * 0.65) : (y + h * 0.60);
-        const arcSag = isCompact ? (h * 0.065) : (h * 0.075);
-
-        const pivotX = x + w / 2;
-        const pivotDepth = isCompact ? (h * 1.95) : (h * 2.25);
-        const pivotY = y + pivotDepth;
-
-        const getScalePoint = (norm) => {
-            const bx = scaleStartX + norm * scaleW;
-            const u = (norm - 0.5) * 2;
-            const by = baseCenterY + (u * u) * arcSag;
-
-            const dx = bx - pivotX;
-            const dy = by - pivotY;
-            const dist = Math.sqrt(dx * dx + dy * dy);
-            const ux = dx / dist;
-            const uy = dy / dist;
-
-            return { bx, by, ux, uy };
-        };
-
-        // 配色定义
-        const isDarkText = theme === 'vintage-amber' || theme === 'champagne-gold' || (isLight && (theme === 'ocean-blue' || theme === 'cyber-cyan' || theme === 'studio-monochrome'));
-        const textMain = isDarkText ? '#1e293b' : (theme === 'studio-monochrome' ? '#f8fafc' : (theme === 'cyber-cyan' ? '#22d3ee' : '#f1f5f9'));
-        const textMuted = isDarkText ? 'rgba(51, 65, 85, 0.65)' : (theme === 'studio-monochrome' ? 'rgba(226, 232, 240, 0.65)' : 'rgba(34, 211, 238, 0.65)');
-        const redColor = '#f43f5e'; // 现代活力珊瑚红
-        const arcColor = isDarkText ? '#334155' : (theme === 'studio-monochrome' ? 'rgba(241, 245, 249, 0.85)' : (theme === 'cyber-cyan' ? 'rgba(34, 211, 238, 0.85)' : '#94a3b8'));
-
-        // 4. 现代极简通道徽标 (Top Channel Pill Badge)
-        ctx.save();
-        const tagText = channelTitle === 'L' ? 'CH · L' : 'CH · R';
-        const tagFontSize = Math.max(7.5, Math.round((isCompact ? 8.5 : 11.0) * scale));
-        ctx.font = `700 ${tagFontSize}px -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Inter", sans-serif`;
-        const tagY = y + (isCompact ? 4.5 : 7.5) * scale;
-        
-        ctx.fillStyle = textMuted;
-        ctx.textAlign = 'center';
-        ctx.textBaseline = 'top';
-        ctx.letterSpacing = '1px';
-        ctx.fillText(tagText, x + w / 2, tagY);
-        ctx.restore();
-
-        // 5. 现代双段能量弧带 (Ambient Glow Track Ribbon)
-        const normZero = 0.86;
-        const majorTickLen = isCompact ? (6.0 * scale) : (11.0 * scale);
-        const medTickLen = isCompact ? (4.0 * scale) : (7.0 * scale);
-        const minorTickLen = isCompact ? (2.5 * scale) : (4.5 * scale);
-
-        // 主安全区间浅光轨
-        ctx.beginPath();
-        for (let i = 0; i <= 40; i++) {
-            const n = (i / 40) * normZero;
-            const p = getScalePoint(n);
-            if (i === 0) ctx.moveTo(p.bx, p.by);
-            else ctx.lineTo(p.bx, p.by);
-        }
-        ctx.strokeStyle = arcColor;
-        ctx.lineWidth = (isCompact ? 1.0 : 1.4) * scale;
-        ctx.stroke();
-
-        // 0dB 过载红区能量条
-        ctx.beginPath();
-        for (let i = 0; i <= 15; i++) {
-            const n = normZero + (i / 15) * (1.0 - normZero);
-            const p = getScalePoint(n);
-            if (i === 0) ctx.moveTo(p.bx, p.by);
-            else ctx.lineTo(p.bx, p.by);
-        }
-        ctx.strokeStyle = redColor;
-        ctx.lineWidth = (isCompact ? 1.6 : 2.2) * scale;
-        ctx.stroke();
-
-        // 6. 现代专业母带级 dB 刻度 (等宽工整，高清晰度)
-        const masterTicks = isCompact ? [
-            { label: '-20', norm: 0.08, major: true },
-            { norm: 0.20, type: 'min' },
-            { label: '-10', norm: 0.32, major: true },
-            { norm: 0.46, type: 'med' },
-            { label: '-5',  norm: 0.60, major: true },
-            { norm: 0.73, type: 'med' },
-            { label: '0',   norm: 0.86, major: true, isRed: true },
-            { norm: 0.93, type: 'min', isRed: true },
-            { label: '+3',  norm: 1.00, major: true, isRed: true }
-        ] : [
-            { label: '-20', norm: 0.08, major: true },
-            { norm: 0.16, type: 'min' },
-            { norm: 0.24, type: 'min' },
-            { label: '-10', norm: 0.32, major: true },
-            { norm: 0.40, type: 'min' },
-            { label: '-7',  norm: 0.48, major: false, type: 'med' },
-            { label: '-5',  norm: 0.60, major: true },
-            { norm: 0.67, type: 'min' },
-            { label: '-3',  norm: 0.73, major: false, type: 'med' },
-            { norm: 0.80, type: 'min' },
-            { label: '0',   norm: 0.86, major: true, isRed: true },
-            { label: '+1',  norm: 0.91, major: false, type: 'med', isRed: true },
-            { label: '+2',  norm: 0.95, major: false, type: 'min', isRed: true },
-            { label: '+3',  norm: 1.00, major: true, isRed: true }
-        ];
-
-        // 绘制刻度线
-        masterTicks.forEach(t => {
-            const p = getScalePoint(t.norm);
-            const len = t.major ? majorTickLen : (t.type === 'med' ? medTickLen : minorTickLen);
-            ctx.strokeStyle = t.isRed ? redColor : arcColor;
-            ctx.lineWidth = (t.major ? (t.isRed ? 1.6 : 1.2) : 0.8) * scale;
+        if (D.diffuser) {
+            // Ellipse cx 310, cy 20, 300×130 with its gradient centred on the top of its bounding box
+            ctx.save();
+            ctx.translate(L.X(310), L.Y(-110));
+            ctx.scale(600 * L.kx, 260 * L.ky);
+            const dg = ctx.createRadialGradient(0, 0, 0, 0, 0, 1);
+            dg.addColorStop(0, `rgba(${D.diffuser.color}, ${D.diffuser.alpha})`);
+            dg.addColorStop(0.48, `rgba(${D.diffuser.color}, 0.055)`);
+            dg.addColorStop(1, `rgba(${D.diffuser.color}, 0)`);
+            ctx.fillStyle = dg;
             ctx.beginPath();
-            ctx.moveTo(p.bx, p.by);
-            ctx.lineTo(p.bx + p.ux * len, p.by + p.uy * len);
-            ctx.stroke();
-        });
+            ctx.arc(0, 0.5, 0.5, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.restore();
+        }
 
-        // 绘制主刻度文字 (字号加大，粗体 700，高清晰度)
-        const fontSize = Math.max(8.5, Math.round((isCompact ? 9.8 : 13.0) * scale));
-        ctx.font = `700 ${fontSize}px -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Inter", sans-serif`;
+        const strokeArc = (r, alpha, width) => {
+            ctx.beginPath();
+            const n = 72;
+            for (let i = 0; i <= n; i++) {
+                const [px, py] = pt(angleOf(i / n), r);
+                if (i) ctx.lineTo(px, py); else ctx.moveTo(px, py);
+            }
+            ctx.strokeStyle = vuHexA(D.accent, alpha);
+            ctx.lineWidth = lw(width, 0.5);
+            ctx.stroke();
+        };
+        if (D.arc === 'double') {
+            strokeArc(g.radius + 12, 0.62, 0.65);
+            strokeArc(g.radius - 15, 0.34, 0.6);
+        } else if (D.arc === 'single') {
+            strokeArc(g.radius + 10, 0.8, 1.15);
+        } else {
+            strokeArc(g.radius + 9, 0.48, 0.8);
+            strokeArc(g.radius - 15, 0.28, 0.55);
+        }
+
+        // Graduations
+        ctx.lineCap = 'round';
+        for (const m of D.marks) {
+            const deg = angleOf(vuNormToScale(m.norm));
+            const outer = pt(deg, g.radius + (m.major ? 2 : 0));
+            const ref = pt(deg, g.radius - 7);
+            const u0 = outer[0] - L.pivot[0];
+            const u1 = outer[1] - L.pivot[1];
+            const ul = Math.hypot(u0, u1) || 1;
+            const ux = u0 / ul;
+            const uy = u1 / ul;
+            const len = Math.max(Math.hypot(outer[0] - ref[0], outer[1] - ref[1]), compact ? (m.major ? 4.5 : 3) * dpr : 0);
+            const inner = [outer[0] - ux * len, outer[1] - uy * len];
+            ctx.strokeStyle = m.hot ? D.hot : (m.major ? D.ink : D.softInk);
+            ctx.beginPath();
+            if (D.tick === 'wedge' && !m.major) {
+                const wl = Math.max(5 * k, 2.5 * dpr);
+                ctx.lineWidth = lw(1.15, 0.8);
+                ctx.moveTo(inner[0], inner[1]);
+                ctx.lineTo(inner[0] - ux * wl, inner[1] - uy * wl);
+            } else {
+                ctx.lineWidth = D.tick === 'hair' ? lw(m.major ? 1.35 : 0.65, m.major ? 0.9 : 0.6) : lw(m.major ? 1.7 : 0.9, m.major ? 1 : 0.7);
+                ctx.moveTo(inner[0], inner[1]);
+                ctx.lineTo(outer[0], outer[1]);
+            }
+            ctx.stroke();
+        }
+
+        // Secondary 8 Ω power arc (detail size only)
+        if (showDetail && D.secondary) {
+            strokeArc(g.radius - 77, 0.42, 0.7);
+            ctx.lineWidth = lw(0.8, 0.6);
+            for (const m of D.secondary) {
+                const deg = angleOf(vuNormToScale(m.norm));
+                const a = pt(deg, g.radius - 82);
+                const b = pt(deg, g.radius - 72);
+                ctx.strokeStyle = m.hot ? D.hot : D.softInk;
+                ctx.beginPath();
+                ctx.moveTo(a[0], a[1]);
+                ctx.lineTo(b[0], b[1]);
+                ctx.stroke();
+            }
+            ctx.textBaseline = 'alphabetic';
+            this.printText(ctx, 'WATTS · 8 Ω', L.X(310), L.Y(197), `400 ${Math.max(7 * k, 6 * dpr).toFixed(2)}px ${D.type}`, D.softInk, 1.6 * k);
+        }
+
+        // Numerals
         ctx.textAlign = 'center';
         ctx.textBaseline = 'middle';
-        const labelGap = (isCompact ? 5.0 : 8.0) * scale;
+        for (const lbl of this.layoutScaleLabels(ctx, D, L, dpr, showDetail)) {
+            ctx.font = lbl.font;
+            ctx.fillStyle = lbl.color;
+            ctx.fillText(lbl.text, lbl.x, lbl.y);
+        }
 
-        masterTicks.forEach(t => {
-            if (!t.label) return;
-            const p = getScalePoint(t.norm);
-            const lx = p.bx + p.ux * (majorTickLen + labelGap);
-            const ly = p.by + p.uy * (majorTickLen + labelGap);
-            ctx.fillStyle = t.isRed ? redColor : textMain;
-            ctx.fillText(t.label, lx, ly);
-        });
+        // Stop pins just beyond the needle's travel
+        for (const p of [VU_SCALE_P_MIN - 0.015, VU_SCALE_P_MAX + 0.015]) {
+            const [px, py] = pt(angleOf(p), g.radius - 11);
+            const r = lw(2.6, 1.6);
+            ctx.fillStyle = this.frameGradient(ctx, D, px - r, py - r, r * 2, r * 2);
+            ctx.strokeStyle = D.accent;
+            ctx.lineWidth = lw(0.65, 0.5);
+            ctx.beginPath();
+            ctx.arc(px, py, r, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.stroke();
+            ctx.fillStyle = vuHexA(D.ink, 0.72);
+            ctx.beginPath();
+            ctx.arc(px, py - 0.45 * k, lw(0.7, 0.45), 0, Math.PI * 2);
+            ctx.fill();
+        }
 
-        // 7. 优雅中心 VU 徽标 (字号加大)
-        ctx.save();
-        const vuY = baseCenterY + (isCompact ? 10.5 : 18.5) * scale;
-        const vuFontSize = Math.max(8.0, Math.round((isCompact ? 9.2 : 13.0) * scale));
-        ctx.font = `800 ${vuFontSize}px -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif`;
-        ctx.fillStyle = textMuted;
-        ctx.textAlign = 'center';
+        if (!compact) {
+            ctx.textBaseline = 'alphabetic';
+            this.printText(ctx, 'VU', L.X(310), L.Y(241), `600 ${Math.max(12 * k, 8 * dpr).toFixed(2)}px ${D.type}`, D.ink, 3.2 * k);
+            if (showDetail) {
+                this.printText(ctx, D.caption, L.X(310), L.Y(300), `400 ${Math.max(7 * k, 6 * dpr).toFixed(2)}px ${D.type}`, D.softInk, 1.3 * k);
+            }
+        }
+
+        this.drawNeedle(ctx, D, L, level, dpr);
+        this.drawHub(ctx, D, L, dpr);
+        ctx.restore();
+
+        // Furniture outside the printed clip
+        const hiFont = Math.max(9 * k, 7 * dpr);
         ctx.textBaseline = 'middle';
-        ctx.letterSpacing = '2px';
-        ctx.fillText('VU', x + w / 2, vuY);
-        ctx.restore();
+        if (compact) {
+            ctx.font = `600 ${Math.max(9 * k, 7.5 * dpr).toFixed(2)}px ${D.type}`;
+            ctx.fillStyle = D.ink;
+            ctx.textAlign = 'left';
+            ctx.fillText(channel, L.X(40), L.Y(70));
+        } else {
+            for (const sx of [29, 591]) {
+                ctx.fillStyle = vuHexA(D.accent, 0.72);
+                ctx.beginPath();
+                ctx.arc(L.X(sx), L.Y(28), lw(1.7, 1), 0, Math.PI * 2);
+                ctx.fill();
+            }
+            this.printText(ctx, channel === 'L' ? 'LEFT' : 'RIGHT', L.X(310), L.Y(47), `600 ${hiFont.toFixed(2)}px ${D.type}`, D.ink, 3.6 * k);
+        }
 
-        // 8. 现代高精度光纤碳针与珊瑚红荧光针尖 (Fiber-Optic Needle with Coral Tip)
-        const norm = Math.max(0, Math.min(1.0, level));
-        const targetPoint = getScalePoint(norm);
-
-        const ndx = targetPoint.bx - pivotX;
-        const ndy = targetPoint.by - pivotY;
-        const nDist = Math.sqrt(ndx * ndx + ndy * ndy);
-        const nux = ndx / nDist;
-        const nuy = ndy / nDist;
-
-        const needleTipX = targetPoint.bx + nux * (majorTickLen + 1.2 * scale);
-        const needleTipY = targetPoint.by + nuy * (majorTickLen + 1.2 * scale);
-
-        const needleBaseY = y + h + 2 * scale;
-        const tBase = (needleBaseY - pivotY) / nuy;
-        const needleBaseX = pivotX + tBase * nux;
-
-        const npX = -nuy;
-        const npY = nux;
-
-        const baseW = (isCompact ? 0.9 : 1.3) * scale;
-        const tipW = (isCompact ? 0.25 : 0.35) * scale;
-
-        // 悬浮立体柔和阴影
+        // Clip / peak lamp
+        const lampOn = vuNormToScale(level) > 0.94;
+        const [lx, ly] = compact ? [L.X(580), L.Y(70)] : [L.X(562), L.Y(47)];
         ctx.save();
-        ctx.shadowColor = isLight ? 'rgba(0, 0, 0, 0.25)' : 'rgba(0, 0, 0, 0.50)';
-        ctx.shadowBlur = (isCompact ? 2.5 : 4.5) * scale;
-        ctx.shadowOffsetX = 1.0 * scale;
-        ctx.shadowOffsetY = 1.5 * scale;
-
-        // 碳素针体 (Bottom 65%)
-        const midRatio = 0.65;
-        const needleMidX = needleBaseX + (needleTipX - needleBaseX) * midRatio;
-        const needleMidY = needleBaseY + (needleTipY - needleBaseY) * midRatio;
-        const midW = baseW + (tipW - baseW) * midRatio;
-
+        if (lampOn) {
+            ctx.shadowColor = D.hot;
+            ctx.shadowBlur = lw(6, 3);
+        }
+        ctx.globalAlpha = lampOn ? 0.95 : 0.22;
+        ctx.fillStyle = D.hot;
         ctx.beginPath();
-        ctx.moveTo(needleBaseX - npX * baseW, needleBaseY - npY * baseW);
-        ctx.lineTo(needleBaseX + npX * baseW, needleBaseY + npY * baseW);
-        ctx.lineTo(needleMidX + npX * midW, needleMidY + npY * midW);
-        ctx.lineTo(needleMidX - npX * midW, needleMidY - npY * midW);
-        ctx.closePath();
-        ctx.fillStyle = isLight ? '#0f172a' : (theme === 'studio-monochrome' ? '#cbd5e1' : '#111318');
-        ctx.fill();
-
-        // 现代珊瑚红荧光针尖 (Top 35%)
-        ctx.beginPath();
-        ctx.moveTo(needleMidX - npX * midW, needleMidY - npY * midW);
-        ctx.lineTo(needleMidX + npX * midW, needleMidY + npY * midW);
-        ctx.lineTo(needleTipX + npX * tipW, needleTipY + npY * tipW);
-        ctx.lineTo(needleTipX - npX * tipW, needleTipY - npY * tipW);
-        ctx.closePath();
-        ctx.fillStyle = theme === 'cyber-cyan' && !isLight ? '#00f5ff' : redColor;
+        ctx.arc(lx, ly, lw(3, 1.6), 0, Math.PI * 2);
         ctx.fill();
         ctx.restore();
-
-        // 9. 精工双环金属轴心螺帽 (Machined Pivot Cap)
-        ctx.save();
-        const capR = (isCompact ? 3.0 : 5.0) * scale;
-        const capGrad = ctx.createRadialGradient(needleBaseX - 0.5, needleBaseY - 0.5, 0.5, needleBaseX, needleBaseY, capR);
-        if (isLight) {
-            capGrad.addColorStop(0, '#ffffff');
-            capGrad.addColorStop(0.5, '#cbd5e1');
-            capGrad.addColorStop(1, '#64748b');
-        } else {
-            capGrad.addColorStop(0, '#64748b');
-            capGrad.addColorStop(0.6, '#334155');
-            capGrad.addColorStop(1, '#0f172a');
-        }
-        ctx.fillStyle = capGrad;
-        ctx.beginPath();
-        if (typeof ctx.arc === 'function') {
-            ctx.arc(needleBaseX, needleBaseY, capR, 0, Math.PI * 2);
-        } else {
-            this.roundRect(ctx, needleBaseX - capR, needleBaseY - capR, capR * 2, capR * 2, capR);
-        }
-        ctx.fill();
-        ctx.restore();
-
-        // 10. 防眩光蓝宝石双曲面玻璃反光
-        const glassGrad = ctx.createLinearGradient(x, y, x, y + h * 0.45);
-        glassGrad.addColorStop(0, isLight ? 'rgba(255, 255, 255, 0.25)' : 'rgba(255, 255, 255, 0.08)');
-        glassGrad.addColorStop(0.5, isLight ? 'rgba(255, 255, 255, 0.08)' : 'rgba(255, 255, 255, 0.02)');
-        glassGrad.addColorStop(1, 'rgba(255, 255, 255, 0)');
-        ctx.fillStyle = glassGrad;
-        ctx.fillRect(x, y, w, h * 0.45);
-
-        ctx.restore(); // 解除裁剪
-
-        // 11. 现代细致拉丝视窗内嵌倒角框
-        if (isCompact) {
-            // 紧凑模式：单条柔和描边，降低视觉重量
-            ctx.strokeStyle = isLight ? 'rgba(15, 23, 42, 0.08)' : 'rgba(255, 255, 255, 0.08)';
-            ctx.lineWidth = 1;
-            this.roundRect(ctx, x + 0.5, y + 0.5, w - 1, h - 1, podR);
-            ctx.stroke();
-        } else if (isLight) {
-            ctx.strokeStyle = 'rgba(148, 163, 184, 0.55)';
-            ctx.lineWidth = 1.0 * scale;
-            this.roundRect(ctx, x - 0.5, y - 0.5, w + 1, h + 1, podR);
-            ctx.stroke();
-
-            ctx.strokeStyle = 'rgba(255, 255, 255, 0.9)';
-            ctx.lineWidth = 0.8 * scale;
-            this.roundRect(ctx, x + 0.5, y + 0.5, w - 1, h - 1, podR);
-            ctx.stroke();
-        } else {
-            const rimColor = theme === 'vintage-amber' ? '#bfa15f' : (theme === 'champagne-gold' ? '#dab978' : (theme === 'cyber-cyan' ? '#1e3040' : '#334155'));
-            ctx.strokeStyle = rimColor;
-            ctx.lineWidth = 1.2 * scale;
-            this.roundRect(ctx, x - 0.5, y - 0.5, w + 1, h + 1, podR);
-            ctx.stroke();
-
-            ctx.strokeStyle = 'rgba(0, 0, 0, 0.8)';
-            ctx.lineWidth = 0.8 * scale;
-            this.roundRect(ctx, x + 0.5, y + 0.5, w - 1, h - 1, podR);
-            ctx.stroke();
-        }
-
         ctx.restore();
     }
 
-    drawCenterConsole(ctx, x, y, w, h, scale, isCompact, theme, isLight, levelL, levelR) {
+    // Needle is drawn in pixel space from the pivot to the elliptical tip, so its width never deforms.
+    drawNeedle(ctx, D, L, level, dpr) {
+        const g = D.geometry;
+        const k = L.k;
+        const tip = L.pt(L.angleOf(vuNormToScale(level)), g.radius - 9);
+        const [cx, cy] = L.pivot;
+        const len = Math.hypot(tip[0] - cx, tip[1] - cy) || 1;
+        const ux = (tip[0] - cx) / len;
+        const uy = (tip[1] - cy) / len;
+        const nx = -uy;
+        const ny = ux;
+        const blade = D.pointer === 'blade';
+        const hw = (v, min) => Math.max(v * k, min * dpr);
+        const section = (from, to, w0, w1) => {
+            const at = (t, s) => [cx + ux * t + nx * s, cy + uy * t + ny * s];
+            const mid = (from + to) / 2;
+            const wm = (w0 + w1) / 2;
+            const pts = [at(from, w0), at(mid, wm), at(to, w1), at(to, -w1), at(mid, -wm), at(from, -w0)];
+            ctx.beginPath();
+            pts.forEach(([px, py], i) => (i ? ctx.lineTo(px, py) : ctx.moveTo(px, py)));
+            ctx.closePath();
+            ctx.fill();
+        };
+        const colors = D.pointerColors || (blade ? ['#41311f', '#171717', '#56442c'] : ['#596064', '#f3eee1', '#71777a']);
+        const w0 = hw(blade ? 2.15 : 1.15, blade ? 1.1 : 0.6);
+        const w1 = hw(blade ? 0.45 : 0.32, blade ? 0.35 : 0.3);
+        const grad = ctx.createLinearGradient(cx - nx * w0, cy - ny * w0, cx + nx * w0, cy + ny * w0);
+        grad.addColorStop(0, colors[0]);
+        grad.addColorStop(0.47, colors[1]);
+        grad.addColorStop(1, colors[2]);
+
+        ctx.save();
+        ctx.shadowColor = 'rgba(0, 0, 0, 0.28)';
+        ctx.shadowBlur = Math.max(2.7 * k, 1.2 * dpr);
+        ctx.shadowOffsetX = 1.5 * k;
+        ctx.shadowOffsetY = 2 * k;
+        ctx.fillStyle = grad;
+        if (D.pointer === 'counterweight') section(-26 * k, -6 * k, hw(1.25, 0.8), hw(1.8, 1.1));
+        section(5 * k, len * (blade ? 0.88 : 1), w0, w1);
+        if (blade) {
+            ctx.fillStyle = D.hot;
+            section(len * 0.88, len, w1, hw(0.16, 0.2));
+        }
+        ctx.restore();
+
+        ctx.save();
+        ctx.strokeStyle = 'rgba(255, 255, 255, 0.55)';
+        ctx.lineWidth = Math.max(0.55 * k, 0.4 * dpr);
+        ctx.lineCap = 'round';
+        const off = 0.35 * k;
+        const s1 = len * (blade ? 0.82 : 0.75);
+        ctx.beginPath();
+        ctx.moveTo(cx + ux * 13 * k + nx * off, cy + uy * 13 * k + ny * off);
+        ctx.lineTo(cx + ux * s1 + nx * off, cy + uy * s1 + ny * off);
+        ctx.stroke();
+        ctx.restore();
+    }
+
+    drawHub(ctx, D, L, dpr) {
+        const k = L.k;
+        const [cx, cy] = L.pivot;
+        const blade = D.pointer === 'blade';
+        const r0 = Math.max((blade ? 11 : 9) * k, 4 * dpr);
+        const r1 = r0 * (blade ? 6.5 / 11 : 5.5 / 9);
+        const r2 = r0 * 2 / (blade ? 11 : 9);
+        ctx.beginPath();
+        ctx.arc(cx, cy, r0, 0, Math.PI * 2);
+        ctx.fillStyle = this.frameGradient(ctx, D, cx - r0, cy - r0, r0 * 2, r0 * 2);
+        ctx.fill();
+        ctx.strokeStyle = 'rgba(0, 0, 0, 0.85)';
+        ctx.lineWidth = Math.max(1.3 * k, 0.6 * dpr);
+        ctx.stroke();
+        ctx.beginPath();
+        ctx.arc(cx, cy, r1, 0, Math.PI * 2);
+        ctx.fillStyle = blade ? '#b4935c' : '#1d2020';
+        ctx.fill();
+        ctx.strokeStyle = 'rgba(255, 255, 255, 0.38)';
+        ctx.lineWidth = Math.max(0.8 * k, 0.5 * dpr);
+        ctx.stroke();
+        ctx.beginPath();
+        ctx.arc(cx, cy, r2, 0, Math.PI * 2);
+        ctx.fillStyle = blade ? '#312719' : D.accent;
+        ctx.fill();
+    }
+
+    drawCenterConsole(ctx, x, y, w, h, scale, isCompact, D, isLight, levelL, levelR) {
         if (isCompact) {
             this.drawCompactBridge(ctx, x, y, w, h, scale, isLight, levelL, levelR);
             return;
@@ -713,11 +847,11 @@ class LXStudioVUMeterAnimation {
             this.roundRect(ctx, x + 0.5, y + 0.5, w - 1, h - 1, cornerR);
             ctx.stroke();
         } else {
-            ctx.fillStyle = theme === 'champagne-gold' ? '#181510' : '#0e1014';
+            ctx.fillStyle = '#0e1014';
             this.roundRect(ctx, x, y, w, h, cornerR);
             ctx.fill();
 
-            ctx.strokeStyle = theme === 'champagne-gold' ? 'rgba(218, 185, 120, 0.18)' : 'rgba(255, 255, 255, 0.06)';
+            ctx.strokeStyle = vuHexA(D.accent, 0.18);
             ctx.lineWidth = 0.8 * scale;
             this.roundRect(ctx, x + 0.5, y + 0.5, w - 1, h - 1, cornerR);
             ctx.stroke();
@@ -730,7 +864,7 @@ class LXStudioVUMeterAnimation {
         ctx.save();
         const logoSize = Math.max(7.5, Math.round((isCompact ? 8.8 : 12.0) * scale));
         ctx.font = `700 ${logoSize}px -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Inter", sans-serif`;
-        ctx.fillStyle = isLight ? '#059669' : ((theme === 'vintage-amber' || theme === 'champagne-gold') ? '#d4af37' : '#10b981');
+        ctx.fillStyle = isLight ? '#059669' : D.accent;
         ctx.textAlign = 'center';
         ctx.textBaseline = 'middle';
         ctx.letterSpacing = '1.5px';
@@ -785,7 +919,7 @@ class LXStudioVUMeterAnimation {
         ctx.fillStyle = isLight ? '#64748b' : 'rgba(148, 163, 184, 0.7)';
         ctx.textAlign = 'center';
         ctx.textBaseline = 'middle';
-        ctx.fillText('0VU=-18dBFS', cx, isCompact ? (cy + 7.5 * scale) : (cy + 10 * scale));
+        ctx.fillText('0VU REF', cx, isCompact ? (cy + 7.5 * scale) : (cy + 10 * scale));
 
         if (!isCompact) {
             ctx.font = `600 ${Math.max(5.5, Math.round(6.5 * scale))}px -apple-system, BlinkMacSystemFont, Arial, sans-serif`;
@@ -841,386 +975,6 @@ class LXStudioVUMeterAnimation {
         ctx.restore();
     }
 
-    // 手机移动端自适应：单表盘·同轴双指针 (Dual-Needle Studio Mastering Pod)
-    drawSingleStereoPod(ctx, x, y, w, h, levelL, levelR, scale, theme, isLight) {
-        ctx.save();
-        const podR = 8 * scale;
-
-        // 1. 视窗边界裁剪与防溢出
-        ctx.save();
-        this.roundRect(ctx, x, y, w, h, podR);
-        ctx.clip();
-
-        // 2. 专业母带表盘底色表面 (依主题定制)
-        if (theme === 'vintage-amber') {
-            const bgGrad = ctx.createRadialGradient(x + w / 2, y + h * 0.45, 12 * scale, x + w / 2, y + h * 0.45, Math.max(w * 0.6, h * 1.2));
-            if (isLight) {
-                bgGrad.addColorStop(0, '#fffdfa');
-                bgGrad.addColorStop(0.40, '#fef8ea');
-                bgGrad.addColorStop(0.80, '#fdecc4');
-                bgGrad.addColorStop(1, '#fbd38d');
-            } else {
-                bgGrad.addColorStop(0, '#ffe8a3');
-                bgGrad.addColorStop(0.35, '#f6c343');
-                bgGrad.addColorStop(0.75, '#d99b1a');
-                bgGrad.addColorStop(1, '#9c6600');
-            }
-            ctx.fillStyle = bgGrad;
-            ctx.fillRect(x, y, w, h);
-
-            const vigGrad = ctx.createLinearGradient(x, y, x, y + h);
-            vigGrad.addColorStop(0, isLight ? 'rgba(180, 120, 20, 0.08)' : 'rgba(80, 40, 10, 0.25)');
-            vigGrad.addColorStop(0.3, 'rgba(80, 40, 10, 0)');
-            vigGrad.addColorStop(0.7, 'rgba(80, 40, 10, 0)');
-            vigGrad.addColorStop(1, isLight ? 'rgba(160, 100, 10, 0.16)' : 'rgba(60, 30, 5, 0.38)');
-            ctx.fillStyle = vigGrad;
-            ctx.fillRect(x, y, w, h);
-        } else if (theme === 'ocean-blue') {
-            const bgGrad = ctx.createRadialGradient(x + w / 2, y + h * 0.40, 12 * scale, x + w / 2, y + h * 0.40, Math.max(w * 0.6, h * 1.2));
-            if (isLight) {
-                bgGrad.addColorStop(0, '#f8fafc');
-                bgGrad.addColorStop(0.45, '#e0f2fe');
-                bgGrad.addColorStop(0.85, '#bae6fd');
-                bgGrad.addColorStop(1, '#7dd3fc');
-            } else {
-                bgGrad.addColorStop(0, '#42d2ff');
-                bgGrad.addColorStop(0.35, '#12a4df');
-                bgGrad.addColorStop(0.75, '#0369a1');
-                bgGrad.addColorStop(1, '#073b64');
-            }
-            ctx.fillStyle = bgGrad;
-            ctx.fillRect(x, y, w, h);
-
-            const vigGrad = ctx.createLinearGradient(x, y, x, y + h);
-            vigGrad.addColorStop(0, isLight ? 'rgba(3, 105, 161, 0.08)' : 'rgba(0, 30, 65, 0.30)');
-            vigGrad.addColorStop(0.3, 'rgba(0, 30, 65, 0)');
-            vigGrad.addColorStop(0.7, 'rgba(0, 30, 65, 0)');
-            vigGrad.addColorStop(1, isLight ? 'rgba(2, 132, 199, 0.15)' : 'rgba(0, 20, 50, 0.45)');
-            ctx.fillStyle = vigGrad;
-            ctx.fillRect(x, y, w, h);
-        } else if (theme === 'cyber-cyan') {
-            if (isLight) {
-                const bgGrad = ctx.createLinearGradient(x, y, x, y + h);
-                bgGrad.addColorStop(0, '#ffffff');
-                bgGrad.addColorStop(0.60, '#f0fdfa');
-                bgGrad.addColorStop(1, '#ccfbf1');
-                ctx.fillStyle = bgGrad;
-                ctx.fillRect(x, y, w, h);
-            } else {
-                const bgGrad = ctx.createLinearGradient(x, y, x, y + h);
-                bgGrad.addColorStop(0, '#0c1015');
-                bgGrad.addColorStop(0.5, '#070a0e');
-                bgGrad.addColorStop(1, '#030508');
-                ctx.fillStyle = bgGrad;
-                ctx.fillRect(x, y, w, h);
-
-                const glow = ctx.createRadialGradient(x + w / 2, y + h * 0.5, 10 * scale, x + w / 2, y + h * 0.5, w * 0.5);
-                glow.addColorStop(0, 'rgba(6, 182, 212, 0.14)');
-                glow.addColorStop(0.6, 'rgba(6, 182, 212, 0.03)');
-                glow.addColorStop(1, 'rgba(0, 0, 0, 0)');
-                ctx.fillStyle = glow;
-                ctx.fillRect(x, y, w, h);
-            }
-        } else if (theme === 'champagne-gold') {
-            const bgGrad = ctx.createRadialGradient(x + w / 2, y + h * 0.45, 12 * scale, x + w / 2, y + h * 0.45, Math.max(w * 0.6, h * 1.2));
-            if (isLight) {
-                bgGrad.addColorStop(0, '#ffffff');
-                bgGrad.addColorStop(0.40, '#fefce8');
-                bgGrad.addColorStop(0.80, '#fef08a');
-                bgGrad.addColorStop(1, '#fde047');
-            } else {
-                bgGrad.addColorStop(0, '#fff4cc');
-                bgGrad.addColorStop(0.35, '#fae39b');
-                bgGrad.addColorStop(0.70, '#dfba63');
-                bgGrad.addColorStop(1, '#9b7625');
-            }
-            ctx.fillStyle = bgGrad;
-            ctx.fillRect(x, y, w, h);
-
-            const vigGrad = ctx.createLinearGradient(x, y, x, y + h);
-            vigGrad.addColorStop(0, isLight ? 'rgba(113, 63, 18, 0.06)' : 'rgba(60, 45, 20, 0.25)');
-            vigGrad.addColorStop(0.3, 'rgba(60, 45, 20, 0)');
-            vigGrad.addColorStop(0.7, 'rgba(60, 45, 20, 0)');
-            vigGrad.addColorStop(1, isLight ? 'rgba(113, 63, 18, 0.14)' : 'rgba(50, 35, 10, 0.38)');
-            ctx.fillStyle = vigGrad;
-            ctx.fillRect(x, y, w, h);
-        } else {
-            // studio-monochrome
-            const bgGrad = ctx.createRadialGradient(x + w / 2, y + h * 0.38, 12 * scale, x + w / 2, y + h * 0.38, Math.max(w * 0.6, h * 1.2));
-            if (isLight) {
-                bgGrad.addColorStop(0, '#ffffff');
-                bgGrad.addColorStop(0.65, '#f8fafc');
-                bgGrad.addColorStop(1, '#edf2f7');
-            } else {
-                bgGrad.addColorStop(0, '#191b22');
-                bgGrad.addColorStop(0.60, '#101217');
-                bgGrad.addColorStop(1, '#08090d');
-            }
-            ctx.fillStyle = bgGrad;
-            ctx.fillRect(x, y, w, h);
-
-            const vigGrad = ctx.createLinearGradient(x, y, x, y + h);
-            vigGrad.addColorStop(0, isLight ? 'rgba(0, 0, 0, 0.03)' : 'rgba(0, 0, 0, 0.35)');
-            vigGrad.addColorStop(0.3, 'rgba(0, 0, 0, 0)');
-            vigGrad.addColorStop(0.7, 'rgba(0, 0, 0, 0)');
-            vigGrad.addColorStop(1, isLight ? 'rgba(0, 0, 0, 0.08)' : 'rgba(0, 0, 0, 0.50)');
-            ctx.fillStyle = vigGrad;
-            ctx.fillRect(x, y, w, h);
-        }
-
-        // 3. 几何浅弧线参数 (宽幅单表盘，平缓舒展大气)
-        const spanMarginX = w * 0.08;
-        const scaleStartX = x + spanMarginX;
-        const scaleEndX = x + w - spanMarginX;
-        const scaleW = scaleEndX - scaleStartX;
-
-        const baseCenterY = y + h * 0.66;
-        const arcSag = h * 0.07;
-
-        const pivotX = x + w / 2;
-        const pivotDepth = h * 2.1;
-        const pivotY = y + pivotDepth;
-
-        const getScalePoint = (norm) => {
-            const bx = scaleStartX + norm * scaleW;
-            const u = (norm - 0.5) * 2;
-            const by = baseCenterY + (u * u) * arcSag;
-
-            const dx = bx - pivotX;
-            const dy = by - pivotY;
-            const dist = Math.sqrt(dx * dx + dy * dy);
-            const ux = dx / dist;
-            const uy = dy / dist;
-
-            return { bx, by, ux, uy };
-        };
-
-        // 配色定义
-        const isDarkText = theme === 'vintage-amber' || theme === 'champagne-gold' || (isLight && (theme === 'ocean-blue' || theme === 'cyber-cyan' || theme === 'studio-monochrome'));
-        const textMain = isDarkText ? '#1e293b' : (theme === 'studio-monochrome' ? '#f8fafc' : (theme === 'cyber-cyan' ? '#22d3ee' : '#f1f5f9'));
-        const textMuted = isDarkText ? 'rgba(51, 65, 85, 0.65)' : (theme === 'studio-monochrome' ? 'rgba(226, 232, 240, 0.65)' : 'rgba(34, 211, 238, 0.65)');
-        const redColor = '#f43f5e'; // 活力珊瑚红（R通道与过载红区）
-        const greenColor = '#10b981'; // 经典翠绿（L通道）
-        const arcColor = isDarkText ? '#334155' : (theme === 'studio-monochrome' ? 'rgba(241, 245, 249, 0.85)' : (theme === 'cyber-cyan' ? 'rgba(34, 211, 238, 0.85)' : '#94a3b8'));
-
-        // 4. 顶部立体声声道指示与指示图例
-        // 左边：● L (绿点)；中间：DUAL VU · STEREO；右边：● R (红点)
-        ctx.save();
-        const topY = y + 4.5 * scale;
-        const tagFontSize = Math.max(7.5, Math.round(8.5 * scale));
-        ctx.font = `700 ${tagFontSize}px -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif`;
-        ctx.textBaseline = 'top';
-
-        // 中间徽标
-        ctx.fillStyle = textMuted;
-        ctx.textAlign = 'center';
-        ctx.letterSpacing = '1px';
-        ctx.fillText('DUAL VU · STEREO', x + w / 2, topY);
-
-        // 左通道指示 (绿点 + L)
-        ctx.textAlign = 'left';
-        ctx.fillStyle = greenColor;
-        ctx.beginPath();
-        ctx.arc(scaleStartX, topY + 4 * scale, 2 * scale, 0, Math.PI * 2);
-        ctx.fill();
-        ctx.fillStyle = textMuted;
-        ctx.fillText('L', scaleStartX + 5 * scale, topY);
-
-        // 右通道指示 (红点 + R)
-        ctx.textAlign = 'right';
-        ctx.fillText('R', scaleEndX - 5 * scale, topY);
-        ctx.fillStyle = redColor;
-        ctx.beginPath();
-        ctx.arc(scaleEndX, topY + 4 * scale, 2 * scale, 0, Math.PI * 2);
-        ctx.fill();
-        ctx.restore();
-
-        // 5. 现代双段能量弧带
-        const normZero = 0.86;
-        const majorTickLen = 5.5 * scale;
-        const medTickLen = 3.8 * scale;
-        const minorTickLen = 2.2 * scale;
-
-        ctx.beginPath();
-        for (let i = 0; i <= 50; i++) {
-            const n = (i / 50) * normZero;
-            const p = getScalePoint(n);
-            if (i === 0) ctx.moveTo(p.bx, p.by);
-            else ctx.lineTo(p.bx, p.by);
-        }
-        ctx.strokeStyle = arcColor;
-        ctx.lineWidth = 1.0 * scale;
-        ctx.stroke();
-
-        ctx.beginPath();
-        for (let i = 0; i <= 20; i++) {
-            const n = normZero + (i / 20) * (1.0 - normZero);
-            const p = getScalePoint(n);
-            if (i === 0) ctx.moveTo(p.bx, p.by);
-            else ctx.lineTo(p.bx, p.by);
-        }
-        ctx.strokeStyle = redColor;
-        ctx.lineWidth = 1.5 * scale;
-        ctx.stroke();
-
-        // 6. 宽幅工整刻度
-        const ticks = [
-            { label: '-20', norm: 0.08, major: true },
-            { norm: 0.20, type: 'min' },
-            { label: '-10', norm: 0.32, major: true },
-            { norm: 0.46, type: 'med' },
-            { label: '-5',  norm: 0.60, major: true },
-            { norm: 0.73, type: 'med' },
-            { label: '0',   norm: 0.86, major: true, isRed: true },
-            { norm: 0.93, type: 'min', isRed: true },
-            { label: '+3',  norm: 1.00, major: true, isRed: true }
-        ];
-
-        ticks.forEach(t => {
-            const p = getScalePoint(t.norm);
-            const len = t.major ? majorTickLen : (t.type === 'med' ? medTickLen : minorTickLen);
-            ctx.strokeStyle = t.isRed ? redColor : arcColor;
-            ctx.lineWidth = (t.major ? (t.isRed ? 1.5 : 1.1) : 0.8) * scale;
-            ctx.beginPath();
-            ctx.moveTo(p.bx, p.by);
-            ctx.lineTo(p.bx + p.ux * len, p.by + p.uy * len);
-            ctx.stroke();
-        });
-
-        // 刻度文字
-        const fontSize = Math.max(8.0, Math.round(9.2 * scale));
-        ctx.font = `700 ${fontSize}px -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif`;
-        ctx.textAlign = 'center';
-        ctx.textBaseline = 'middle';
-        const labelGap = 4.5 * scale;
-
-        ticks.forEach(t => {
-            if (!t.label) return;
-            const p = getScalePoint(t.norm);
-            const lx = p.bx + p.ux * (majorTickLen + labelGap);
-            const ly = p.by + p.uy * (majorTickLen + labelGap);
-            ctx.fillStyle = t.isRed ? redColor : textMain;
-            ctx.fillText(t.label, lx, ly);
-        });
-
-        // 7. 优雅中心 VU 徽标
-        ctx.save();
-        const vuY = baseCenterY + 10.0 * scale;
-        const vuFontSize = Math.max(7.5, Math.round(8.5 * scale));
-        ctx.font = `800 ${vuFontSize}px -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif`;
-        ctx.fillStyle = textMuted;
-        ctx.textAlign = 'center';
-        ctx.textBaseline = 'middle';
-        ctx.letterSpacing = '2px';
-        ctx.fillText('VU', x + w / 2, vuY);
-        ctx.restore();
-
-        // 8. 同轴双指针 (Coaxial Dual-Needle)
-        const needleBaseY = y + h + 2 * scale;
-        const baseW = 0.85 * scale;
-        const tipW = 0.25 * scale;
-
-        const drawNeedle = (levelVal, tipColor, isLeftChannel) => {
-            const norm = Math.max(0, Math.min(1.0, levelVal));
-            const targetPoint = getScalePoint(norm);
-
-            const ndx = targetPoint.bx - pivotX;
-            const ndy = targetPoint.by - pivotY;
-            const nDist = Math.sqrt(ndx * ndx + ndy * ndy);
-            const nux = ndx / nDist;
-            const nuy = ndy / nDist;
-
-            const needleTipX = targetPoint.bx + nux * (majorTickLen + 1.0 * scale);
-            const needleTipY = targetPoint.by + nuy * (majorTickLen + 1.0 * scale);
-
-            const tBase = (needleBaseY - pivotY) / nuy;
-            const needleBaseX = pivotX + tBase * nux;
-
-            const npX = -nuy;
-            const npY = nux;
-
-            // 柔和投影
-            ctx.save();
-            ctx.shadowColor = isLight ? 'rgba(0, 0, 0, 0.20)' : 'rgba(0, 0, 0, 0.45)';
-            ctx.shadowBlur = 2.5 * scale;
-            ctx.shadowOffsetX = (isLeftChannel ? -0.8 : 0.8) * scale;
-            ctx.shadowOffsetY = 1.2 * scale;
-
-            // 碳素深色针体 (底部 65%)
-            const midRatio = 0.65;
-            const needleMidX = needleBaseX + (needleTipX - needleBaseX) * midRatio;
-            const needleMidY = needleBaseY + (needleTipY - needleBaseY) * midRatio;
-            const midW = baseW + (tipW - baseW) * midRatio;
-
-            ctx.beginPath();
-            ctx.moveTo(needleBaseX - npX * baseW, needleBaseY - npY * baseW);
-            ctx.lineTo(needleBaseX + npX * baseW, needleBaseY + npY * baseW);
-            ctx.lineTo(needleMidX + npX * midW, needleMidY + npY * midW);
-            ctx.lineTo(needleMidX - npX * midW, needleMidY - npY * midW);
-            ctx.closePath();
-            ctx.fillStyle = isLight ? '#0f172a' : (theme === 'studio-monochrome' ? '#cbd5e1' : '#111318');
-            ctx.fill();
-
-            // 荧光双色针尖 (顶部 35%)
-            ctx.beginPath();
-            ctx.moveTo(needleMidX - npX * midW, needleMidY - npY * midW);
-            ctx.lineTo(needleMidX + npX * midW, needleMidY + npY * midW);
-            ctx.lineTo(needleTipX + npX * tipW, needleTipY + npY * tipW);
-            ctx.lineTo(needleTipX - npX * tipW, needleTipY - npY * tipW);
-            ctx.closePath();
-            ctx.fillStyle = tipColor;
-            ctx.fill();
-            ctx.restore();
-        };
-
-        // 绘制 L 通道指针（翠绿/主题色针尖）
-        const tipLColor = theme === 'cyber-cyan' && !isLight ? '#00f5ff' : greenColor;
-        drawNeedle(levelL, tipLColor, true);
-
-        // 绘制 R 通道指针（珊瑚红针尖）
-        drawNeedle(levelR, redColor, false);
-
-        // 9. 精工同轴金属旋钮轴帽 (Machined Dual-Coaxial Pivot Cap)
-        ctx.save();
-        const capR = 3.6 * scale;
-        const capGrad = ctx.createRadialGradient(pivotX - 0.5, needleBaseY - 0.5, 0.5, pivotX, needleBaseY, capR);
-        if (isLight) {
-            capGrad.addColorStop(0, '#ffffff');
-            capGrad.addColorStop(0.5, '#cbd5e1');
-            capGrad.addColorStop(1, '#64748b');
-        } else {
-            capGrad.addColorStop(0, '#64748b');
-            capGrad.addColorStop(0.6, '#334155');
-            capGrad.addColorStop(1, '#0f172a');
-        }
-        ctx.fillStyle = capGrad;
-        ctx.beginPath();
-        if (typeof ctx.arc === 'function') {
-            ctx.arc(pivotX, needleBaseY, capR, 0, Math.PI * 2);
-        } else {
-            this.roundRect(ctx, pivotX - capR, needleBaseY - capR, capR * 2, capR * 2, capR);
-        }
-        ctx.fill();
-        ctx.restore();
-
-        // 10. 防眩光蓝宝石双曲面玻璃反光
-        const glassGrad = ctx.createLinearGradient(x, y, x, y + h * 0.45);
-        glassGrad.addColorStop(0, isLight ? 'rgba(255, 255, 255, 0.22)' : 'rgba(255, 255, 255, 0.08)');
-        glassGrad.addColorStop(0.5, isLight ? 'rgba(255, 255, 255, 0.06)' : 'rgba(255, 255, 255, 0.02)');
-        glassGrad.addColorStop(1, 'rgba(255, 255, 255, 0)');
-        ctx.fillStyle = glassGrad;
-        ctx.fillRect(x, y, w, h * 0.45);
-
-        ctx.restore(); // 解除裁剪
-
-        // 11. 视窗内嵌倒角框
-        ctx.strokeStyle = isLight ? 'rgba(15, 23, 42, 0.08)' : 'rgba(255, 255, 255, 0.08)';
-        ctx.lineWidth = 1;
-        this.roundRect(ctx, x + 0.5, y + 0.5, w - 1, h - 1, podR);
-        ctx.stroke();
-
-        ctx.restore();
-    }
 }
 
 class LXStudioBarsAnimation {
@@ -1321,7 +1075,7 @@ const musicVisualizer = (function () {
     let standaloneFooterVU = null;
     let standaloneDetailVU = null;
 
-    const audio = document.getElementById('audio-player');
+    const audio = window.LXPlayback || document.getElementById('audio-player');
     const footerCanvas = document.getElementById('footer-visualizer');
     const detailCanvas = document.getElementById('detail-visualizer');
     const playerFooter = document.getElementById('player-footer');
@@ -1524,13 +1278,18 @@ const musicVisualizer = (function () {
         const isAnyVisualizerWanted = !isSuppressed && (isFooterOn || isDetailOn);
         const hasEffectsAnalyser = window.soundEffects && window.soundEffects.getAnalyser && window.soundEffects.getAnalyser();
 
+        if (window.soundEffects?.isNativePlaybackPreferred?.()) {
+            triggerStandaloneLoop();
+            return;
+        }
+
         if (!isAnyVisualizerWanted && !hasEffectsAnalyser) {
             console.log('[Visualizer] Visualizer disabled or suppressed by iOS adaptive setting. Skipping AudioContext creation.');
             return;
         }
 
         // AirPlay / 无线投送期间本地不创建音频流
-        if (audio.webkitCurrentPlaybackTargetIsWireless) {
+        if (audio.webkitCurrentPlaybackTargetIsWireless || window.LXPlayback?.isRemote) {
             return;
         }
 
@@ -1546,7 +1305,7 @@ const musicVisualizer = (function () {
                 audioSource = window.soundEffects.getSourceNode ? window.soundEffects.getSourceNode() : window._sharedAudioSourceNode;
                 console.log('[Visualizer] Using analyser from SoundEffectsManager (exclusive output)');
             } else {
-                audioSource = window._sharedAudioSourceNode || (window._sharedAudioSourceNode = audioContext.createMediaElementSource(audio));
+                audioSource = window._sharedAudioSourceNode || (window._sharedAudioSourceNode = audioContext.createMediaElementSource(document.getElementById('audio-player')));
                 audioAnalyser = window._sharedAudioAnalyser || (window._sharedAudioAnalyser = audioContext.createAnalyser());
                 
                 try { audioSource.disconnect(); } catch (_) { }
@@ -1635,7 +1394,7 @@ const musicVisualizer = (function () {
         const isMobile = window.innerWidth < 1025;
         const style = s.footerVisualizerStyle || 'bars';
         const isVumeter = style === 'vumeter';
-        const shouldShow = !!s.showFooterVisualizer && !isVisualizerSuppressedByIOS();
+        const shouldShow = !!s.showFooterVisualizer && !isVisualizerSuppressedByIOS() && !(isVuMobileViewport() && s.footerVisualizerStyle === 'vumeter');
 
         playerFooter.classList.toggle('has-footer-visualizer', shouldShow);
         container.style.display = shouldShow ? 'flex' : 'none';
@@ -1699,8 +1458,8 @@ const musicVisualizer = (function () {
         const visualizerContainer = document.getElementById('visualizer-container');
         const progressRow = document.getElementById('player-progress-row');
 
-        const shouldShowFooter = !!s.showFooterVisualizer && !isVisualizerSuppressedByIOS();
-        const shouldShowDetail = !!s.showDetailVisualizer && !isVisualizerSuppressedByIOS();
+        const shouldShowFooter = !!s.showFooterVisualizer && !isVisualizerSuppressedByIOS() && !(isVuMobileViewport() && s.footerVisualizerStyle === 'vumeter');
+        const shouldShowDetail = !!s.showDetailVisualizer && !isVisualizerSuppressedByIOS() && !(isVuMobileViewport() && s.detailVisualizerStyle === 'vumeter');
 
         if (!isInitialized) {
             if (!shouldShowFooter && !shouldShowDetail) {
@@ -1945,7 +1704,21 @@ const musicVisualizer = (function () {
         if (vContainer) resizeObserver.observe(vContainer);
     }
 
-    return { init, applySettings, syncSize, clear };
+    function releaseAudio() {
+        waveFooter?.dispose();
+        waveDetail?.dispose();
+        if (standaloneRafId) cancelAnimationFrame(standaloneRafId);
+        standaloneRafId = null;
+        for (const node of [audioSource, audioAnalyser, splitterNode, analyserL, analyserR]) {
+            try { node?.disconnect(); } catch (_) { }
+        }
+        audioContext = audioSource = audioAnalyser = null;
+        splitterNode = analyserL = analyserR = null;
+        waveFooter = waveDetail = null;
+        isInitialized = false;
+    }
+    window.addEventListener('lx-audio-replaced', () => { init(); applySettings(); });
+    return { init, applySettings, syncSize, clear, releaseAudio };
 })();
 
 window.musicVisualizer = musicVisualizer;
